@@ -294,8 +294,11 @@ imgCanvas.addEventListener("click", (e) => {
   const { x, y } = canvasPos(e);
   addColor(pickHexAt(x, y));
 });
-// Touch: Lupe sofort zeigen; kurzer, ruhiger Tap nimmt die Farbe auf
-let touchStart = null;
+// Touch: Lupe sofort zeigen und dem Finger folgen. Beim Loslassen wird die Farbe
+// an der LETZEN Lupen-Position aufgenommen — auch nach langem Suchen/Ziehen.
+// (Der alte 12-px-"moved"-Schutz hat das gezielte Verschieben der Lupe als
+// Scroll missdeutet und nie aufgenommen — genau das war der Nutzermelder-Bug.)
+let touchStart = null; // { x, y, multi } — aktuelle Lupenposition in Canvas-Koordinaten
 imgCanvas.addEventListener("touchstart", (e) => {
   e.preventDefault();
   const { x, y } = canvasPos(e);
@@ -306,10 +309,12 @@ imgCanvas.addEventListener("touchstart", (e) => {
   loupe.style.top = (t.clientY - wrapRect.top - 48 - 70) + "px";
   loupe.style.borderColor = pickHexAt(x, y);
   drawLoupe(x, y);
-  touchStart = { x: t.clientX, y: t.clientY, t: Date.now() };
+  touchStart = { x, y, multi: e.touches.length > 1 };
 }, { passive: false });
 imgCanvas.addEventListener("touchmove", (e) => {
   e.preventDefault();
+  if (!touchStart) return;
+  if (e.touches.length > 1) touchStart.multi = true; // Pinch/Geste: nicht aufnehmen
   const { x, y } = canvasPos(e);
   const t = e.touches[0];
   const wrapRect = $("#imgWrap").getBoundingClientRect();
@@ -317,35 +322,21 @@ imgCanvas.addEventListener("touchmove", (e) => {
   loupe.style.top = (t.clientY - wrapRect.top - 48 - 70) + "px";
   loupe.style.borderColor = pickHexAt(x, y);
   drawLoupe(x, y);
-  touchStart.moved = Math.hypot(t.clientX - touchStart.x, t.clientY - touchStart.y) > 12;
+  touchStart.x = x;
+  touchStart.y = y;
 }, { passive: false });
-imgCanvas.addEventListener("touchend", (e) => {
+const endTouch = (e) => {
   e.preventDefault();
   if (!touchStart) return;
-  const moved = touchStart.moved;
-  const t = e.changedTouches[0];
+  const { x, y, multi } = touchStart;
   loupe.style.display = "none";
   touchStart = null;
-  // Auch langes Halten (Lupe zum Zielen) nimmt beim Loslassen auf — solange nicht geschoben wurde
-  if (!moved && t) {
-    const { x, y } = canvasPos({ touches: [{ clientX: t.clientX, clientY: t.clientY }] });
-    addColor(pickHexAt(x, y));
-  }
-}, { passive: false });
+  if (!multi) addColor(pickHexAt(x, y)); // letzte Position der Lupe
+};
+imgCanvas.addEventListener("touchend", endTouch, { passive: false });
 // iOS Safari bricht lange Touch-Sequenzen systemseitig mit touchcancel ab —
 // das ist der Moment, in dem der Finger gelöst wird: genauso behandeln wie touchend
-imgCanvas.addEventListener("touchcancel", (e) => {
-  e.preventDefault();
-  if (!touchStart) return;
-  const moved = touchStart.moved;
-  const t = e.changedTouches && e.changedTouches[0];
-  loupe.style.display = "none";
-  touchStart = null;
-  if (!moved && t) {
-    const { x, y } = canvasPos({ touches: [{ clientX: t.clientX, clientY: t.clientY }] });
-    addColor(pickHexAt(x, y));
-  }
-}, { passive: false });
+imgCanvas.addEventListener("touchcancel", endTouch, { passive: false });
 imgCanvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
 /* ---------------- Farbrad ---------------- */
@@ -521,7 +512,7 @@ function editColorDialog(pal, index) {
 }
 
 /* ---------------- Service Worker + Update-Erkennung ---------------- */
-const EXPECTED_SW_VERSION = "8"; // muss mit APP_VERSION in sw.js übereinstimmen
+const EXPECTED_SW_VERSION = "9"; // muss mit APP_VERSION in sw.js übereinstimmen
 // Pinch-Zoom in iOS Safari hart unterbinden (user-scalable=no wird in Safari-Tab ignoriert)
 ["gesturestart", "gesturechange", "gestureend"].forEach((ev) =>
   document.addEventListener(ev, (e) => e.preventDefault(), { passive: false })

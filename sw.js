@@ -3,8 +3,8 @@
 // Updates: Der neue SW installiert sich im Hintergrund und baut beim Install
 // bereits den Cache mit den NEUEN Dateien (addAll). Die App erkennt die neue
 // Version (Versionscheck in app.js) und bietet "Neu laden" an — ein Tipp genügt.
-const CACHE = "farbmixer-v8";
-const APP_VERSION = "8";
+const CACHE = "farbmixer-v9";
+const APP_VERSION = "9";
 const ASSETS = [
   "./", "./index.html", "./manifest.webmanifest",
   "./css/style.css", "./js/engine_data.js", "./js/engine.js", "./js/palettes.js", "./js/app.js",
