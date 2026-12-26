@@ -49,6 +49,13 @@ body {
   padding: 4px 12px; font-size: 13px; color: var(--muted);
 }
 
+#updateBanner { display: none; }
+#updateBanner:not([hidden]) { display: flex; gap: 10px; align-items: center; justify-content: space-between;
+  margin: 10px 12px 0; padding: 10px 14px; border-radius: var(--radius);
+  background: #4a3a14; border: 1px solid #a8842e; color: #f5d97e; font-size: 14px; }
+#updateBanner button { background: #a8842e; color: #141417; border: 0; border-radius: 10px;
+  padding: 8px 14px; font-weight: 600; font-size: 14px; }
+
 .tabs {
   display: flex; gap: 6px; padding: 4px 12px 10px;
   position: sticky; top: 0; background: var(--bg); z-index: 10;
@@ -173,6 +180,11 @@ main { padding: 6px 14px calc(24px + var(--sab)); max-width: 860px; margin: 0 au
   <div class="brand"><span class="brand-dot"></span>Farbmixer</div>
   <div class="palette-pill" id="activePaletteName" title="Aktive Palette"></div>
 </header>
+
+<div id="updateBanner" hidden>
+  <span>⬆ Neue Version verfügbar</span>
+  <button id="btnUpdate" type="button">Neu laden</button>
+</div>
 
 <nav class="tabs" role="tablist">
   <button class="tab active" data-view="bild" role="tab">Bild</button>
@@ -543,6 +555,25 @@ class RecipeEngine {
     for (const w0 of seeds) {
       const { w, d } = this.descend(idx, lt, w0);
       if (d < bd) { bw = w.slice(); bd = d; }
+    }
+    // Drittfarben-Verfeinerung: Wenn das beste Ergebnis 2 Zutaten hat, probiere jede
+    // uebrige Kandidatin mit kleinem Anteil dazu — 3 Zutaten gewinnen, wenn sie wirklich naeher kommen
+    if (bw) {
+      const sup = [];
+      for (let k = 0; k < n; k++) if (bw[k] > 0.02) sup.push(k);
+      if (sup.length === 2) {
+        for (let k = 0; k < n; k++) {
+          if (sup.includes(k)) continue;
+          const w0 = new Array(n).fill(0);
+          w0[sup[0]] = bw[sup[0]] * 0.85;
+          w0[sup[1]] = bw[sup[1]] * 0.85;
+          w0[k] = 0.15;
+          const s0 = w0.reduce((a, b) => a + b, 0);
+          for (let j = 0; j < n; j++) w0[j] /= s0;
+          const { w, d } = this.descend(idx, lt, w0);
+          if (d < bd) { bw = w.slice(); bd = d; }
+        }
+      }
     }
     // Pruning: <2 % streichen, renormalisieren, IMMER auf Top-3 kappen (max. 3 Zutaten),
     // dann dE/rgb aus den FINALEN Gewichten berechnen (Konsistenz zwischen Rezept und Swatch)
@@ -971,18 +1002,32 @@ imgCanvas.addEventListener("touchmove", (e) => {
 }, { passive: false });
 imgCanvas.addEventListener("touchend", (e) => {
   e.preventDefault();
+  if (!touchStart) return;
   const moved = touchStart.moved;
+  const t = e.changedTouches[0];
   loupe.style.display = "none";
+  touchStart = null;
   // Auch langes Halten (Lupe zum Zielen) nimmt beim Loslassen auf — solange nicht geschoben wurde
-  if (!moved) {
-    const t = e.changedTouches[0];
+  if (!moved && t) {
     const { x, y } = canvasPos({ touches: [{ clientX: t.clientX, clientY: t.clientY }] });
     addColor(pickHexAt(x, y));
   }
 }, { passive: false });
-imgCanvas.addEventListener("touchcancel", () => {
+// iOS Safari bricht lange Touch-Sequenzen systemseitig mit touchcancel ab —
+// das ist der Moment, in dem der Finger gelöst wird: genauso behandeln wie touchend
+imgCanvas.addEventListener("touchcancel", (e) => {
+  e.preventDefault();
+  if (!touchStart) return;
+  const moved = touchStart.moved;
+  const t = e.changedTouches && e.changedTouches[0];
   loupe.style.display = "none";
+  touchStart = null;
+  if (!moved && t) {
+    const { x, y } = canvasPos({ touches: [{ clientX: t.clientX, clientY: t.clientY }] });
+    addColor(pickHexAt(x, y));
+  }
 }, { passive: false });
+imgCanvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
 /* ---------------- Farbrad ---------------- */
 const wheelCanvas = $("#wheelCanvas");
@@ -1156,8 +1201,20 @@ function editColorDialog(pal, index) {
   dlg.showModal();
 }
 
-/* ---------------- Service Worker ---------------- */
+/* ---------------- Service Worker + Update-Erkennung ---------------- */
+const EXPECTED_SW_VERSION = "4"; // muss mit APP_VERSION in sw.js übereinstimmen
 /* Service Worker nur in der Multi-File-Version */
+function showUpdateBanner() {
+  const b = $("#updateBanner");
+  if (!b) return;
+  b.hidden = false;
+  b.querySelector("button").addEventListener("click", () => {
+    if (navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage("skip");
+    }
+    setTimeout(() => location.reload(), 150);
+  });
+}
 
 /* ---------------- Start ---------------- */
 loadState();

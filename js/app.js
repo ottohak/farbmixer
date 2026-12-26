@@ -490,9 +490,30 @@ function editColorDialog(pal, index) {
   dlg.showModal();
 }
 
-/* ---------------- Service Worker ---------------- */
+/* ---------------- Service Worker + Update-Erkennung ---------------- */
+const EXPECTED_SW_VERSION = "4"; // muss mit APP_VERSION in sw.js übereinstimmen
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
+  // Pruefen, ob die laufende Version hinter der gehosteten herhaengt
+  // (iOS PWA: App hinkt sonst Generationen hinterher, ohne dass der Nutzer es merkt)
+  fetch("./sw.js", { cache: "no-store" })
+    .then((r) => r.text())
+    .then((txt) => {
+      const m = txt.match(/APP_VERSION\s*=\s*"([^"]+)"/);
+      if (m && m[1] !== EXPECTED_SW_VERSION) showUpdateBanner();
+    })
+    .catch(() => {});
+}
+function showUpdateBanner() {
+  const b = $("#updateBanner");
+  if (!b) return;
+  b.hidden = false;
+  b.querySelector("button").addEventListener("click", () => {
+    if (navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage("skip");
+    }
+    setTimeout(() => location.reload(), 150);
+  });
 }
 
 /* ---------------- Start ---------------- */
