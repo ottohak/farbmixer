@@ -46,4 +46,15 @@ const DEFAULT_PALETTES = [
       { name: "Schwarz", hex: "#232323" },
     ],
   },
+  {
+    id: "marabu5",
+    name: "Marabu Acryl 5er Basic (1201000000087)",
+    colors: [
+      { name: "Gelb", hex: "#E8C93B" },
+      { name: "Zinnoberrot", hex: "#E52A16" },
+      { name: "Dunkelblau", hex: "#0A2F61" },
+      { name: "Weiß", hex: "#F4F1E9" },
+      { name: "Schwarz", hex: "#232323" },
+    ],
+  },
 ];

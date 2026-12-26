@@ -725,6 +725,17 @@ const DEFAULT_PALETTES = [
       { name: "Schwarz", hex: "#232323" },
     ],
   },
+  {
+    id: "marabu5",
+    name: "Marabu Acryl 5er Basic (1201000000087)",
+    colors: [
+      { name: "Gelb", hex: "#E8C93B" },
+      { name: "Zinnoberrot", hex: "#E52A16" },
+      { name: "Dunkelblau", hex: "#0A2F61" },
+      { name: "Weiß", hex: "#F4F1E9" },
+      { name: "Schwarz", hex: "#232323" },
+    ],
+  },
 ];
 
 </script>
@@ -749,6 +760,11 @@ function loadState() {
   if (!state.palettes || state.palettes.length === 0) {
     state.palettes = JSON.parse(JSON.stringify(DEFAULT_PALETTES));
     state.activePaletteId = state.palettes[2] ? state.palettes[2].id : state.palettes[0].id;
+  }
+  // Migration: neue Standard-Palette "Marabu 5er Basic" für Bestandsinstallationen nachziehen
+  if (!state.palettes.find((p) => p.id === "marabu5")) {
+    const def5 = DEFAULT_PALETTES.find((p) => p.id === "marabu5");
+    if (def5) state.palettes.push(JSON.parse(JSON.stringify(def5)));
   }
   if (!state.colors) state.colors = [];
   // Migration: "Magnete"-Palette um Magenta/Weiß/Schwarz erweitern (falls noch die alte 2-Farb-Version gespeichert ist)
@@ -812,11 +828,14 @@ let engine = null;
 function refreshEngine() {
   const p = activePalette();
   const cols = p.colors.map((c) => ({ name: c.name, hex: c.hex }));
-  // Universelle Farben: Weiß + Schwarz gehören zu jeder echten Mischung dazu
+  // Universelle Farben: Weiß + Schwarz gehören zu jeder echten Mischung dazu —
+  // aber nur, wenn die Palette nicht schon ein eigenes Weiß/Schwarz mitbringt
+  // (Dedupe über Namen UND Hex, sonst stehen zwei fast gleiche Weiß im Rezept)
   if (state.includeWB) {
-    for (const c of [{ name: "Weiß", hex: "#F6F3EC" }, { name: "Schwarz", hex: "#232323" }]) {
-      if (!cols.some((x) => x.hex.toUpperCase() === c.hex.toUpperCase())) cols.push(c);
-    }
+    const hasWhite = cols.some((c) => /wei[sß]e?r?|white/i.test(c.name) || c.hex.toUpperCase() === "#F6F3EC");
+    const hasBlack = cols.some((c) => /schwarz|black/i.test(c.name) || c.hex.toUpperCase() === "#232323");
+    if (!hasWhite) cols.push({ name: "Weiß", hex: "#F6F3EC" });
+    if (!hasBlack) cols.push({ name: "Schwarz", hex: "#232323" });
   }
   engine = new RecipeEngine(cols);
   $("#activePaletteName").textContent = "Palette: " + p.name;
@@ -1243,7 +1262,7 @@ function editColorDialog(pal, index) {
 }
 
 /* ---------------- Service Worker + Update-Erkennung ---------------- */
-const EXPECTED_SW_VERSION = "9"; // muss mit APP_VERSION in sw.js übereinstimmen
+const EXPECTED_SW_VERSION = "10"; // muss mit APP_VERSION in sw.js übereinstimmen
 // Pinch-Zoom in iOS Safari hart unterbinden (user-scalable=no wird in Safari-Tab ignoriert)
 ["gesturestart", "gesturechange", "gestureend"].forEach((ev) =>
   document.addEventListener(ev, (e) => e.preventDefault(), { passive: false })
