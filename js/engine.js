@@ -178,6 +178,7 @@ class RecipeEngine {
     return rgbFromSpec(specOfKs(ks));
   }
   candidates(lt, maxN = 5) {
+    // Klassisches Subset (wie bisher): Neutrale + Hue-Fenster — bleibt Referenz fuer exakte Klassiker
     const dists = this.LAB.map((lab) => de2000(lt, lab));
     const t = lchOf(lt);
     const idx = [];
@@ -190,34 +191,38 @@ class RecipeEngine {
     idx.sort((a, b) => dists[a] - dists[b]);
     return { idx: idx.slice(0, maxN), dists };
   }
-  descend(idx, lt, w0) {
-    const de = (w) => de2000(this.mixLab(idx, w), lt);
-    let w = w0.slice(), d = de(w);
-    for (const st of [0.25, 0.08, 0.02]) {
-      for (let sweep = 0; sweep < 80; sweep++) {
-        let improved = false;
-        for (let i = 0; i < idx.length; i++) {
-          for (const sgn of [1, -1]) {
-            const w2 = w.slice();
-            w2[i] = Math.max(0, w2[i] + sgn * st);
-            const s = w2.reduce((a, b) => a + b, 0);
-            if (s <= 0) continue;
-            for (let k = 0; k < w2.length; k++) w2[k] /= s;
-            const d2 = de(w2);
-            if (d2 < d - 1e-9) { w = w2; d = d2; improved = true; }
-          }
-        }
-        if (!improved) break;
+  candidatesWide(lt, maxN = 6) {
+    // Erweitertes Subset: naechste Farben + Hue-Klammer (+ Komplement-Klammer bei entsaettigten Zielen).
+    // Zweck: Ziel-Hues, die in der Palette nicht vorkommen (Gruen aus Gelb+Blau), und
+    // Entsaettigen per Komplementmischung, wenn keine Neutrale da ist.
+    const dists = this.LAB.map((lab) => de2000(lt, lab));
+    const t = lchOf(lt);
+    const set = new Set();
+    const byDist = [...Array(this.LAB.length).keys()].sort((a, b) => dists[a] - dists[b]);
+    for (let k = 0; k < Math.min(2, byDist.length); k++) set.add(byDist[k]);
+    const chrom = [];
+    for (let i = 0; i < this.LAB.length; i++) {
+      const l = lchOf(this.LAB[i]);
+      if (l.C >= 18) chrom.push({ i, H: l.H });
+    }
+    chrom.sort((a, b) => a.H - b.H);
+    const addBracket = (h) => {
+      if (chrom.length < 2) return;
+      let below = chrom[chrom.length - 1], above = chrom[0];
+      for (let k = 0; k < chrom.length; k++) {
+        if (chrom[k].H <= h) below = chrom[k];
+        if (chrom[k].H > h) { above = chrom[k]; break; }
       }
-    }
-    return { w, d };
+      set.add(below.i);
+      set.add(above.i);
+    };
+    if (t.C >= 8) addBracket(t.H);
+    if (t.C < 25) addBracket((t.H + 180) % 360);
+    const idx = [...set].sort((a, b) => dists[a] - dists[b]);
+    return { idx: idx.slice(0, maxN), dists };
   }
-  optimize(targetHex) {
-    const lt = labOfHex(targetHex);
-    const { idx, dists } = this.candidates(lt);
-    if (dists[idx[0]] <= 4.0) {
-      return { parts: [{ i: idx[0], frac: 1 }], dE: 0, identity: true, rgb: this.colors[idx[0]].hex };
-    }
+  _runSubset(idx, lt) {
+    // Seeds + Abstieg + Pruning fuer EIN Kandidaten-Subset
     const n = idx.length;
     const seeds = [];
     for (let k = 0; k < n; k++) { const w = new Array(n).fill(0); w[k] = 1; seeds.push(w); }
@@ -264,6 +269,54 @@ class RecipeEngine {
     for (let k = 0; k < n; k++) if (bw[k] >= 0.02) parts.push({ i: idx[k], frac: bw[k] });
     parts.sort((a, b) => b.frac - a.frac);
     return { parts, dE: bd, identity: false, rgb: rgb01ToHex(this.mixRgb(idx, bw)) };
+  }
+  optimize(targetHex) {
+    const lt = labOfHex(targetHex);
+    const dists = this.LAB.map((lab) => de2000(lt, lab));
+    const byDist = [...Array(this.LAB.length).keys()].sort((a, b) => dists[a] - dists[b]);
+    // Identitaet: die Palette enthaelt die Farbe bereits
+    if (dists[byDist[0]] <= 4.0) {
+      return { parts: [{ i: byDist[0], frac: 1 }], dE: 0, identity: true, rgb: this.colors[byDist[0]].hex };
+    }
+    // Zwei Kandidaten-Subsets optimieren, bestes Ergebnis gewinnt:
+    // schmal (klassisch, exakte Klassiker) + breit (Hue-Klammer/Komplement fuer harte Faelle)
+    const a = this.candidates(lt).idx;
+    const b = this.candidatesWide(lt).idx;
+    const subsets = [];
+    const seen = new Set();
+    for (const s of [a, b]) {
+      if (s.length === 0) continue;
+      const key = s.join(",");
+      if (!seen.has(key)) { seen.add(key); subsets.push(s); }
+    }
+    let best = null;
+    for (const idx of subsets) {
+      const r = this._runSubset(idx, lt);
+      if (!best || r.dE < best.dE) best = r;
+    }
+    return best;
+  }
+  descend(idx, lt, w0) {
+    const de = (w) => de2000(this.mixLab(idx, w), lt);
+    let w = w0.slice(), d = de(w);
+    for (const st of [0.25, 0.08, 0.02]) {
+      for (let sweep = 0; sweep < 80; sweep++) {
+        let improved = false;
+        for (let i = 0; i < idx.length; i++) {
+          for (const sgn of [1, -1]) {
+            const w2 = w.slice();
+            w2[i] = Math.max(0, w2[i] + sgn * st);
+            const s = w2.reduce((a, b) => a + b, 0);
+            if (s <= 0) continue;
+            for (let k = 0; k < w2.length; k++) w2[k] /= s;
+            const d2 = de(w2);
+            if (d2 < d - 1e-9) { w = w2; d = d2; improved = true; }
+          }
+        }
+        if (!improved) break;
+      }
+    }
+    return { w, d };
   }
 }
 

@@ -77,7 +77,8 @@ main { padding: 6px 14px calc(24px + var(--sab)); max-width: 860px; margin: 0 au
 }
 .dropzone.drag { border-color: var(--accent); background: var(--accent-soft); }
 .img-wrap { position: relative; }
-#imgCanvas { width: 100%; height: auto; display: block; border-radius: var(--radius); touch-action: none; cursor: crosshair; }
+#imgCanvas { width: 100%; height: auto; display: block; border-radius: var(--radius); touch-action: none; cursor: crosshair;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .img-actions { display: flex; gap: 10px; align-items: center; margin-top: 10px; justify-content: space-between; }
 
 /* Lupe */

@@ -92,9 +92,23 @@ function renderColors() {
   $("#colorEmpty").hidden = state.colors.length > 0;
   list.innerHTML = "";
   state.colors.forEach((hex) => {
-    const r = recipeFor(hex);
+    let r = null;
+    try { r = recipeFor(hex); } catch (e) { r = null; }
     const card = document.createElement("div");
     card.className = "color-card";
+    if (!r) {
+      card.innerHTML = `<div class="head"><div class="swatch" style="background:${hex}"></div>
+        <div class="meta"><div class="name">Zielfarbe</div><div class="hex">${hex}</div></div>
+        <span class="de-badge bad">Rezept fehlgeschlagen</span>
+        <button class="del-btn" title="Entfernen" aria-label="Entfernen">✕</button></div>`;
+      card.querySelector(".del-btn").addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        state.colors = state.colors.filter((h) => h !== hex);
+        saveState(); renderColors();
+      });
+      list.appendChild(card);
+      return;
+    }
     const head = document.createElement("div");
     head.className = "head";
     head.innerHTML = `
@@ -277,14 +291,17 @@ imgCanvas.addEventListener("touchmove", (e) => {
 }, { passive: false });
 imgCanvas.addEventListener("touchend", (e) => {
   e.preventDefault();
-  const dur = Date.now() - touchStart.t;
   const moved = touchStart.moved;
   loupe.style.display = "none";
-  if (!moved && dur < 600) {
+  // Auch langes Halten (Lupe zum Zielen) nimmt beim Loslassen auf — solange nicht geschoben wurde
+  if (!moved) {
     const t = e.changedTouches[0];
     const { x, y } = canvasPos({ touches: [{ clientX: t.clientX, clientY: t.clientY }] });
     addColor(pickHexAt(x, y));
   }
+}, { passive: false });
+imgCanvas.addEventListener("touchcancel", () => {
+  loupe.style.display = "none";
 }, { passive: false });
 
 /* ---------------- Farbrad ---------------- */
