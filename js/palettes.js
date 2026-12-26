@@ -13,10 +13,13 @@ const DEFAULT_PALETTES = [
   },
   {
     id: "magnete",
-    name: "Magnete (Blau + Gelb)",
+    name: "Magnete (Blau + Gelb + Magenta)",
     colors: [
       { name: "Magnetblau", hex: "#1E50A2" },
       { name: "Magnetgelb", hex: "#FFC800" },
+      { name: "Magenta", hex: "#EC008C" },
+      { name: "Weiß", hex: "#F6F3EC" },
+      { name: "Schwarz", hex: "#232323" },
     ],
   },
   {

@@ -19,6 +19,23 @@ function loadState() {
     state.activePaletteId = state.palettes[2] ? state.palettes[2].id : state.palettes[0].id;
   }
   if (!state.colors) state.colors = [];
+  // Migration: "Magnete"-Palette um Magenta/Weiß/Schwarz erweitern (falls noch die alte 2-Farb-Version gespeichert ist)
+  const mag = state.palettes.find((p) => p.id === "magnete");
+  if (mag) {
+    const NEW_MAGNET_COLORS = [
+      { name: "Magenta", hex: "#EC008C" },
+      { name: "Weiß", hex: "#F6F3EC" },
+      { name: "Schwarz", hex: "#232323" },
+    ];
+    let changed = false;
+    for (const c of NEW_MAGNET_COLORS) {
+      if (!mag.colors.some((x) => x.hex.toUpperCase() === c.hex.toUpperCase())) {
+        mag.colors.push(c);
+        changed = true;
+      }
+    }
+    if (changed) mag.name = "Magnete (Blau + Gelb + Magenta)";
+  }
 }
 function saveState() {
   localStorage.setItem(STORE_KEY, JSON.stringify({
@@ -491,7 +508,20 @@ function editColorDialog(pal, index) {
 }
 
 /* ---------------- Service Worker + Update-Erkennung ---------------- */
-const EXPECTED_SW_VERSION = "6"; // muss mit APP_VERSION in sw.js übereinstimmen
+const EXPECTED_SW_VERSION = "7"; // muss mit APP_VERSION in sw.js übereinstimmen
+// Pinch-Zoom in iOS Safari hart unterbinden (user-scalable=no wird in Safari-Tab ignoriert)
+["gesturestart", "gesturechange", "gestureend"].forEach((ev) =>
+  document.addEventListener(ev, (e) => e.preventDefault(), { passive: false })
+);
+// Single-File-Notfallversion: festgehangene alte Service-Worker + Caches der Herkunft räumen,
+// damit die normale App danach wieder frisch lädt (dieser Block überlebt den Single-File-Build)
+if ("serviceWorker" in navigator && location.pathname.endsWith("farbmixer-single.html")) {
+  navigator.serviceWorker.getRegistrations()
+    .then((rs) => Promise.all(rs.map((r) => r.unregister())))
+    .then(() => (window.caches ? caches.keys() : []))
+    .then((keys) => (window.caches ? Promise.all(keys.map((k) => caches.delete(k))) : []))
+    .catch(() => {});
+}
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
   // Pruefen, ob die laufende Version hinter der gehosteten herhaengt.
