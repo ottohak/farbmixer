@@ -491,7 +491,7 @@ function editColorDialog(pal, index) {
 }
 
 /* ---------------- Service Worker + Update-Erkennung ---------------- */
-const EXPECTED_SW_VERSION = "5"; // muss mit APP_VERSION in sw.js übereinstimmen
+const EXPECTED_SW_VERSION = "6"; // muss mit APP_VERSION in sw.js übereinstimmen
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
   // Pruefen, ob die laufende Version hinter der gehosteten herhaengt.
@@ -507,7 +507,7 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
 function showUpdateBanner() {
   const b = $("#updateBanner");
   if (!b) return;
-  // Schutz gegen Reload-Schleifen: hoechstens ein Auto-Nudge pro 60 s
+  // Schutz gegen Reload-Schleifen: hoechstens ein Reload-Nudge pro 60 s
   const last = Number(localStorage.getItem("farbmixer.reloadAt") || 0);
   if (Date.now() - last < 60000) return;
   b.hidden = false;
@@ -522,6 +522,8 @@ function showUpdateBanner() {
 
 /* ---------------- Start ---------------- */
 loadState();
+const verBadge = $("#verBadge");
+if (verBadge) verBadge.textContent = "v" + EXPECTED_SW_VERSION;
 $("#unitAmount").value = String(state.unitAmount);
 refreshEngine();
 renderColors();
