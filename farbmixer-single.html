@@ -60,6 +60,10 @@ body {
 #verBadge { position: fixed; right: 8px; bottom: calc(6px + var(--sab));
   font-size: 11px; color: var(--muted); opacity: .55; z-index: 60; pointer-events: none; }
 
+.wb-toggle { display: flex; gap: 10px; align-items: center; margin: 10px 12px; padding: 10px 14px;
+  border-radius: var(--radius); background: var(--surface); font-size: 14px; color: var(--text); }
+.wb-toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+
 .tabs {
   display: flex; gap: 6px; padding: 4px 12px 10px;
   position: sticky; top: 0; background: var(--bg); z-index: 10;
@@ -251,6 +255,10 @@ main { padding: 6px 14px calc(24px + var(--sab)); max-width: 860px; margin: 0 au
       <h2>Paletten</h2>
       <button id="btnNewPalette" class="btn ghost">+ Neue Palette</button>
     </div>
+    <label class="wb-toggle">
+      <input type="checkbox" id="chkWB">
+      <span>Weiß + Schwarz immer für Rezepte dazunehmen</span>
+    </label>
     <div id="paletteList"></div>
   </section>
 </main>
@@ -580,27 +588,31 @@ class RecipeEngine {
         }
       }
     }
-    // Pruning: <2 % streichen, renormalisieren, IMMER auf Top-3 kappen (max. 3 Zutaten),
-    // dann dE/rgb aus den FINALEN Gewichten berechnen (Konsistenz zwischen Rezept und Swatch)
-    let w = bw.slice();
-    for (let k = 0; k < n; k++) if (w[k] < 0.02) w[k] = 0;
-    let s = w.reduce((a, b) => a + b, 0);
-    if (s <= 0) { for (let k = 0; k < n; k++) w[k] = bw[k]; s = w.reduce((a, b) => a + b, 0) || 1; }
-    for (let k = 0; k < n; k++) w[k] /= s;
-    const order = w.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]);
-    const w2 = new Array(n).fill(0);
-    for (let k = 0; k < Math.min(3, order.length); k++) w2[order[k][1]] = w[order[k][1]];
-    let s2 = w2.reduce((a, b) => a + b, 0);
-    if (s2 <= 0) { w2[order[0][1]] = 1; s2 = 1; }
-    for (let k = 0; k < n; k++) w2[k] /= s2;
-    // finale 2%-Kurve: filtering + Renormalisierung, dann dE/rgb aus genau diesen Gewichten
-    for (let k = 0; k < n; k++) if (w2[k] < 0.02) w2[k] = 0;
-    s2 = w2.reduce((a, b) => a + b, 0) || 1;
-    for (let k = 0; k < n; k++) w2[k] /= s2;
-    bw = w2;
-    bd = de2000(this.mixLab(idx, bw), lt);
+    // Pruning: Top-3-Kappe (max. 3 Zutaten). Kleine Anteile (<2 %) werden NUR gestrichen,
+    // wenn das dE NICHT verschlechtert wird — 1-2 % einer starken Farbe sind eine echte
+    // Tinting-Dosis (Rosa = 98 % Weiss + 2 % Rot), die die harte 2%-Kurve vernichtet hat.
+    const finish = (keepTiny) => {
+      let w = bw.slice();
+      if (!keepTiny) for (let k = 0; k < n; k++) if (w[k] < 0.02) w[k] = 0;
+      let s = w.reduce((a, b) => a + b, 0);
+      if (s <= 0) { for (let k = 0; k < n; k++) w[k] = bw[k]; s = w.reduce((a, b) => a + b, 0) || 1; }
+      for (let k = 0; k < n; k++) w[k] /= s;
+      const order = w.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]);
+      const w2 = new Array(n).fill(0);
+      for (let k = 0; k < Math.min(3, order.length); k++) w2[order[k][1]] = w[order[k][1]];
+      let s2 = w2.reduce((a, b) => a + b, 0);
+      if (s2 <= 0) { w2[order[0][1]] = 1; s2 = 1; }
+      for (let k = 0; k < n; k++) w2[k] /= s2;
+      if (!keepTiny) for (let k = 0; k < n; k++) if (w2[k] < 0.02) w2[k] = 0;
+      s2 = w2.reduce((a, b) => a + b, 0) || 1;
+      for (let k = 0; k < n; k++) w2[k] /= s2;
+      return { w: w2, d: de2000(this.mixLab(idx, w2), lt) };
+    };
+    const hard = finish(false);
+    const soft = finish(true);
+    if (soft.d < hard.d) { bw = soft.w; bd = soft.d; } else { bw = hard.w; bd = hard.d; }
     const parts = [];
-    for (let k = 0; k < n; k++) if (bw[k] >= 0.02) parts.push({ i: idx[k], frac: bw[k] });
+    for (let k = 0; k < n; k++) if (bw[k] > 0.0001) parts.push({ i: idx[k], frac: bw[k] });
     parts.sort((a, b) => b.frac - a.frac);
     return { parts, dE: bd, identity: false, rgb: rgb01ToHex(this.mixRgb(idx, bw)) };
   }
@@ -727,6 +739,7 @@ const state = {
   activePaletteId: null,
   colors: [],          // Hex-Strings der aufgenommenen Farben
   unitAmount: 100,     // ml-Gesamtmenge für die Teile-Anzeige
+  includeWB: true,     // Weiß + Schwarz universell in Rezepten
 };
 function loadState() {
   try {
@@ -759,7 +772,7 @@ function loadState() {
 function saveState() {
   localStorage.setItem(STORE_KEY, JSON.stringify({
     palettes: state.palettes, activePaletteId: state.activePaletteId,
-    colors: state.colors, unitAmount: state.unitAmount,
+    colors: state.colors, unitAmount: state.unitAmount, includeWB: state.includeWB,
   }));
 }
 function activePalette() {
@@ -798,7 +811,14 @@ document.querySelectorAll(".tab").forEach((btn) => {
 let engine = null;
 function refreshEngine() {
   const p = activePalette();
-  engine = new RecipeEngine(p.colors.map((c) => ({ name: c.name, hex: c.hex })));
+  const cols = p.colors.map((c) => ({ name: c.name, hex: c.hex }));
+  // Universelle Farben: Weiß + Schwarz gehören zu jeder echten Mischung dazu
+  if (state.includeWB) {
+    for (const c of [{ name: "Weiß", hex: "#F6F3EC" }, { name: "Schwarz", hex: "#232323" }]) {
+      if (!cols.some((x) => x.hex.toUpperCase() === c.hex.toUpperCase())) cols.push(c);
+    }
+  }
+  engine = new RecipeEngine(cols);
   $("#activePaletteName").textContent = "Palette: " + p.name;
 }
 function recipeFor(hex) {
@@ -915,6 +935,11 @@ function escapeHtml(s) {
 $("#unitAmount").addEventListener("change", (e) => {
   state.unitAmount = parseInt(e.target.value, 10);
   saveState(); renderColors();
+});
+$("#chkWB").addEventListener("change", (e) => {
+  state.includeWB = e.target.checked;
+  saveState(); refreshEngine(); renderColors();
+  toast(state.includeWB ? "Weiß + Schwarz dabei" : "Nur die Palette selbst");
 });
 
 /* ---------------- Bild-Picker ---------------- */
@@ -1227,7 +1252,7 @@ function editColorDialog(pal, index) {
 }
 
 /* ---------------- Service Worker + Update-Erkennung ---------------- */
-const EXPECTED_SW_VERSION = "7"; // muss mit APP_VERSION in sw.js übereinstimmen
+const EXPECTED_SW_VERSION = "8"; // muss mit APP_VERSION in sw.js übereinstimmen
 // Pinch-Zoom in iOS Safari hart unterbinden (user-scalable=no wird in Safari-Tab ignoriert)
 ["gesturestart", "gesturechange", "gestureend"].forEach((ev) =>
   document.addEventListener(ev, (e) => e.preventDefault(), { passive: false })
@@ -1262,6 +1287,7 @@ function showUpdateBanner() {
 loadState();
 const verBadge = $("#verBadge");
 if (verBadge) verBadge.textContent = "v" + EXPECTED_SW_VERSION;
+$("#chkWB").checked = state.includeWB !== false;
 $("#unitAmount").value = String(state.unitAmount);
 refreshEngine();
 renderColors();

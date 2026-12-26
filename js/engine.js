@@ -265,27 +265,31 @@ class RecipeEngine {
         }
       }
     }
-    // Pruning: <2 % streichen, renormalisieren, IMMER auf Top-3 kappen (max. 3 Zutaten),
-    // dann dE/rgb aus den FINALEN Gewichten berechnen (Konsistenz zwischen Rezept und Swatch)
-    let w = bw.slice();
-    for (let k = 0; k < n; k++) if (w[k] < 0.02) w[k] = 0;
-    let s = w.reduce((a, b) => a + b, 0);
-    if (s <= 0) { for (let k = 0; k < n; k++) w[k] = bw[k]; s = w.reduce((a, b) => a + b, 0) || 1; }
-    for (let k = 0; k < n; k++) w[k] /= s;
-    const order = w.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]);
-    const w2 = new Array(n).fill(0);
-    for (let k = 0; k < Math.min(3, order.length); k++) w2[order[k][1]] = w[order[k][1]];
-    let s2 = w2.reduce((a, b) => a + b, 0);
-    if (s2 <= 0) { w2[order[0][1]] = 1; s2 = 1; }
-    for (let k = 0; k < n; k++) w2[k] /= s2;
-    // finale 2%-Kurve: filtering + Renormalisierung, dann dE/rgb aus genau diesen Gewichten
-    for (let k = 0; k < n; k++) if (w2[k] < 0.02) w2[k] = 0;
-    s2 = w2.reduce((a, b) => a + b, 0) || 1;
-    for (let k = 0; k < n; k++) w2[k] /= s2;
-    bw = w2;
-    bd = de2000(this.mixLab(idx, bw), lt);
+    // Pruning: Top-3-Kappe (max. 3 Zutaten). Kleine Anteile (<2 %) werden NUR gestrichen,
+    // wenn das dE NICHT verschlechtert wird — 1-2 % einer starken Farbe sind eine echte
+    // Tinting-Dosis (Rosa = 98 % Weiss + 2 % Rot), die die harte 2%-Kurve vernichtet hat.
+    const finish = (keepTiny) => {
+      let w = bw.slice();
+      if (!keepTiny) for (let k = 0; k < n; k++) if (w[k] < 0.02) w[k] = 0;
+      let s = w.reduce((a, b) => a + b, 0);
+      if (s <= 0) { for (let k = 0; k < n; k++) w[k] = bw[k]; s = w.reduce((a, b) => a + b, 0) || 1; }
+      for (let k = 0; k < n; k++) w[k] /= s;
+      const order = w.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]);
+      const w2 = new Array(n).fill(0);
+      for (let k = 0; k < Math.min(3, order.length); k++) w2[order[k][1]] = w[order[k][1]];
+      let s2 = w2.reduce((a, b) => a + b, 0);
+      if (s2 <= 0) { w2[order[0][1]] = 1; s2 = 1; }
+      for (let k = 0; k < n; k++) w2[k] /= s2;
+      if (!keepTiny) for (let k = 0; k < n; k++) if (w2[k] < 0.02) w2[k] = 0;
+      s2 = w2.reduce((a, b) => a + b, 0) || 1;
+      for (let k = 0; k < n; k++) w2[k] /= s2;
+      return { w: w2, d: de2000(this.mixLab(idx, w2), lt) };
+    };
+    const hard = finish(false);
+    const soft = finish(true);
+    if (soft.d < hard.d) { bw = soft.w; bd = soft.d; } else { bw = hard.w; bd = hard.d; }
     const parts = [];
-    for (let k = 0; k < n; k++) if (bw[k] >= 0.02) parts.push({ i: idx[k], frac: bw[k] });
+    for (let k = 0; k < n; k++) if (bw[k] > 0.0001) parts.push({ i: idx[k], frac: bw[k] });
     parts.sort((a, b) => b.frac - a.frac);
     return { parts, dE: bd, identity: false, rgb: rgb01ToHex(this.mixRgb(idx, bw)) };
   }

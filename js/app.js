@@ -8,6 +8,7 @@ const state = {
   activePaletteId: null,
   colors: [],          // Hex-Strings der aufgenommenen Farben
   unitAmount: 100,     // ml-Gesamtmenge für die Teile-Anzeige
+  includeWB: true,     // Weiß + Schwarz universell in Rezepten
 };
 function loadState() {
   try {
@@ -40,7 +41,7 @@ function loadState() {
 function saveState() {
   localStorage.setItem(STORE_KEY, JSON.stringify({
     palettes: state.palettes, activePaletteId: state.activePaletteId,
-    colors: state.colors, unitAmount: state.unitAmount,
+    colors: state.colors, unitAmount: state.unitAmount, includeWB: state.includeWB,
   }));
 }
 function activePalette() {
@@ -79,7 +80,14 @@ document.querySelectorAll(".tab").forEach((btn) => {
 let engine = null;
 function refreshEngine() {
   const p = activePalette();
-  engine = new RecipeEngine(p.colors.map((c) => ({ name: c.name, hex: c.hex })));
+  const cols = p.colors.map((c) => ({ name: c.name, hex: c.hex }));
+  // Universelle Farben: Weiß + Schwarz gehören zu jeder echten Mischung dazu
+  if (state.includeWB) {
+    for (const c of [{ name: "Weiß", hex: "#F6F3EC" }, { name: "Schwarz", hex: "#232323" }]) {
+      if (!cols.some((x) => x.hex.toUpperCase() === c.hex.toUpperCase())) cols.push(c);
+    }
+  }
+  engine = new RecipeEngine(cols);
   $("#activePaletteName").textContent = "Palette: " + p.name;
 }
 function recipeFor(hex) {
@@ -196,6 +204,11 @@ function escapeHtml(s) {
 $("#unitAmount").addEventListener("change", (e) => {
   state.unitAmount = parseInt(e.target.value, 10);
   saveState(); renderColors();
+});
+$("#chkWB").addEventListener("change", (e) => {
+  state.includeWB = e.target.checked;
+  saveState(); refreshEngine(); renderColors();
+  toast(state.includeWB ? "Weiß + Schwarz dabei" : "Nur die Palette selbst");
 });
 
 /* ---------------- Bild-Picker ---------------- */
@@ -508,7 +521,7 @@ function editColorDialog(pal, index) {
 }
 
 /* ---------------- Service Worker + Update-Erkennung ---------------- */
-const EXPECTED_SW_VERSION = "7"; // muss mit APP_VERSION in sw.js übereinstimmen
+const EXPECTED_SW_VERSION = "8"; // muss mit APP_VERSION in sw.js übereinstimmen
 // Pinch-Zoom in iOS Safari hart unterbinden (user-scalable=no wird in Safari-Tab ignoriert)
 ["gesturestart", "gesturechange", "gestureend"].forEach((ev) =>
   document.addEventListener(ev, (e) => e.preventDefault(), { passive: false })
@@ -554,6 +567,7 @@ function showUpdateBanner() {
 loadState();
 const verBadge = $("#verBadge");
 if (verBadge) verBadge.textContent = "v" + EXPECTED_SW_VERSION;
+$("#chkWB").checked = state.includeWB !== false;
 $("#unitAmount").value = String(state.unitAmount);
 refreshEngine();
 renderColors();
