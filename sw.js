@@ -1,5 +1,5 @@
 // Farbmixer Service Worker: App-Shell offline cachen (cache-first)
-const CACHE = "farbmixer-v2";
+const CACHE = "farbmixer-v3";
 const ASSETS = [
   "./", "./index.html", "./manifest.webmanifest",
   "./css/style.css", "./js/engine_data.js", "./js/engine.js", "./js/palettes.js", "./js/app.js",

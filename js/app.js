@@ -291,18 +291,32 @@ imgCanvas.addEventListener("touchmove", (e) => {
 }, { passive: false });
 imgCanvas.addEventListener("touchend", (e) => {
   e.preventDefault();
+  if (!touchStart) return;
   const moved = touchStart.moved;
+  const t = e.changedTouches[0];
   loupe.style.display = "none";
+  touchStart = null;
   // Auch langes Halten (Lupe zum Zielen) nimmt beim Loslassen auf — solange nicht geschoben wurde
-  if (!moved) {
-    const t = e.changedTouches[0];
+  if (!moved && t) {
     const { x, y } = canvasPos({ touches: [{ clientX: t.clientX, clientY: t.clientY }] });
     addColor(pickHexAt(x, y));
   }
 }, { passive: false });
-imgCanvas.addEventListener("touchcancel", () => {
+// iOS Safari bricht lange Touch-Sequenzen systemseitig mit touchcancel ab —
+// das ist der Moment, in dem der Finger gelöst wird: genauso behandeln wie touchend
+imgCanvas.addEventListener("touchcancel", (e) => {
+  e.preventDefault();
+  if (!touchStart) return;
+  const moved = touchStart.moved;
+  const t = e.changedTouches && e.changedTouches[0];
   loupe.style.display = "none";
+  touchStart = null;
+  if (!moved && t) {
+    const { x, y } = canvasPos({ touches: [{ clientX: t.clientX, clientY: t.clientY }] });
+    addColor(pickHexAt(x, y));
+  }
 }, { passive: false });
+imgCanvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
 /* ---------------- Farbrad ---------------- */
 const wheelCanvas = $("#wheelCanvas");

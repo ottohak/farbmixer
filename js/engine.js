@@ -246,6 +246,25 @@ class RecipeEngine {
       const { w, d } = this.descend(idx, lt, w0);
       if (d < bd) { bw = w.slice(); bd = d; }
     }
+    // Drittfarben-Verfeinerung: Wenn das beste Ergebnis 2 Zutaten hat, probiere jede
+    // uebrige Kandidatin mit kleinem Anteil dazu — 3 Zutaten gewinnen, wenn sie wirklich naeher kommen
+    if (bw) {
+      const sup = [];
+      for (let k = 0; k < n; k++) if (bw[k] > 0.02) sup.push(k);
+      if (sup.length === 2) {
+        for (let k = 0; k < n; k++) {
+          if (sup.includes(k)) continue;
+          const w0 = new Array(n).fill(0);
+          w0[sup[0]] = bw[sup[0]] * 0.85;
+          w0[sup[1]] = bw[sup[1]] * 0.85;
+          w0[k] = 0.15;
+          const s0 = w0.reduce((a, b) => a + b, 0);
+          for (let j = 0; j < n; j++) w0[j] /= s0;
+          const { w, d } = this.descend(idx, lt, w0);
+          if (d < bd) { bw = w.slice(); bd = d; }
+        }
+      }
+    }
     // Pruning: <2 % streichen, renormalisieren, IMMER auf Top-3 kappen (max. 3 Zutaten),
     // dann dE/rgb aus den FINALEN Gewichten berechnen (Konsistenz zwischen Rezept und Swatch)
     let w = bw.slice();
