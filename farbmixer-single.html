@@ -1,0 +1,1102 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Farbmixer</title>
+<!-- Single-File-Build: voll funktionsfaehig, PWA-Install nur via gehosteter Version -->
+<meta name="description" content="Bildfarben aufnehmen und Mischrezepte aus der eigenen Palette berechnen.">
+<meta name="theme-color" content="#141417">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Farbmixer">
+<style>
+/* Farbmixer — dunkles, ruhiges Theme; mobil-first, Desktop erweitert */
+:root {
+  --bg: #141417;
+  --surface: #1d1d22;
+  --surface2: #26262d;
+  --border: #33333c;
+  --text: #e8e8ec;
+  --muted: #9a9aa4;
+  --accent: #d97a2b;
+  --accent-soft: #2a2118;
+  --ok: #4fae6d;
+  --danger: #d05252;
+  --radius: 14px;
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sat: env(safe-area-inset-top, 0px);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  padding-top: var(--sat);
+  min-height: 100dvh;
+}
+
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 16px 8px;
+}
+.brand { font-weight: 700; font-size: 18px; letter-spacing: 0.2px; display: flex; gap: 8px; align-items: center; }
+.brand-dot { width: 14px; height: 14px; border-radius: 50%;
+  background: conic-gradient(#d6382b 0 33%, #f0e23c 33% 66%, #1b4b9b 66% 100%); }
+.palette-pill {
+  max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
+  padding: 4px 12px; font-size: 13px; color: var(--muted);
+}
+
+.tabs {
+  display: flex; gap: 6px; padding: 4px 12px 10px;
+  position: sticky; top: 0; background: var(--bg); z-index: 10;
+}
+.tab {
+  flex: 1; border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+  padding: 10px 6px; border-radius: 999px; font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.tab.active { background: var(--surface2); color: var(--text); border-color: #4a4a55; }
+.badge {
+  background: var(--accent); color: #141417; border-radius: 999px; padding: 1px 7px;
+  font-size: 12px; margin-left: 2px; display: inline-block; min-width: 1.4em;
+}
+
+main { padding: 6px 14px calc(24px + var(--sab)); max-width: 860px; margin: 0 auto; }
+
+.hint { color: var(--muted); font-size: 13px; }
+.empty { color: var(--muted); text-align: center; padding: 40px 10px; }
+
+/* Buttons & Felder */
+.btn { border: 1px solid var(--border); background: var(--surface2); color: var(--text);
+  padding: 10px 16px; border-radius: 10px; font-size: 16px; cursor: pointer; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #17120c; font-weight: 700; }
+.btn.ghost { background: transparent; }
+.btn.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+.input { width: 100%; font-size: 16px; /* 16px verhindert iOS-Zoom */
+  background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: 10px; padding: 10px 12px; }
+.field { display: block; margin: 10px 0; }
+.field > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.field.small { margin: 0; }
+.field.small select { width: auto; padding: 6px 10px; font-size: 14px; }
+
+/* Bild-View */
+.dropzone {
+  border: 2px dashed var(--border); border-radius: var(--radius);
+  padding: 34px 18px; text-align: center; cursor: pointer; background: var(--surface);
+}
+.dropzone.drag { border-color: var(--accent); background: var(--accent-soft); }
+.img-wrap { position: relative; }
+#imgCanvas { width: 100%; height: auto; display: block; border-radius: var(--radius); touch-action: none; cursor: crosshair; }
+.img-actions { display: flex; gap: 10px; align-items: center; margin-top: 10px; justify-content: space-between; }
+
+/* Lupe */
+#loupe {
+  position: absolute; width: 96px; height: 96px; border-radius: 50%;
+  border: 3px solid #fff; box-shadow: 0 2px 14px rgba(0,0,0,0.55);
+  overflow: hidden; pointer-events: none; display: none; z-index: 5;
+  background: #000;
+}
+#loupe canvas { width: 100%; height: 100%; image-rendering: pixelated; }
+
+/* Farbrad */
+.wheel-row { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+#wheelCanvas { border-radius: 50%; touch-action: none; cursor: crosshair; }
+.wheel-side { flex: 1; min-width: 220px; }
+
+/* Farbliste */
+.farben-head { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 12px; }
+.farben-head h2, .paletten-head h2 { font-size: 18px; margin: 0; }
+.color-list { display: grid; grid-template-columns: 1fr; gap: 12px; }
+
+.color-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.color-card .head { display: flex; align-items: center; gap: 12px; padding: 12px; cursor: pointer; }
+.swatch { width: 52px; height: 52px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.18); flex: none; }
+.color-card .head .meta { flex: 1; min-width: 0; }
+.color-card .head .meta .hex { color: #b4b4c0; font-size: 13px; }
+.color-card .head .meta .name { font-weight: 600; }
+.del-btn { background: none; border: none; color: var(--muted); font-size: 20px;
+  padding: 10px 12px; cursor: pointer; min-width: 44px; min-height: 44px; }
+
+.recipe { border-top: 1px solid var(--border); padding: 12px; background: var(--surface2); }
+.recipe .row { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+.recipe .row .swatch { width: 30px; height: 30px; border-radius: 8px; }
+.recipe .row .name { flex: 1; min-width: 88px; font-size: 14px; line-height: 1.25; word-break: break-word; }
+.recipe .row .pct { font-variant-numeric: tabular-nums; width: 52px; text-align: right; font-weight: 600; font-size: 14px; }
+.recipe .row .parts { color: var(--muted); font-variant-numeric: tabular-nums; width: 58px; text-align: right; font-size: 12px; }
+.recipe .row .ml { color: var(--muted); font-variant-numeric: tabular-nums; width: 58px; text-align: right; font-size: 12px; }
+.swatch.mini { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.25); }
+.recipe .bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; margin: 8px 0 2px; }
+.recipe .bar span { display: block; height: 100%; }
+.recipe-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.de-badge { border-radius: 999px; padding: 2px 10px; font-weight: 700; font-size: 12px; background: var(--ok); color: #10240f; }
+.de-badge.warn { background: #d8a13a; color: #2a2005; }
+.de-badge.bad { background: var(--danger); color: #2b0d0d; }
+.identity-badge { border-radius: 999px; padding: 2px 10px; font-weight: 700; font-size: 12px; background: #3555a5; color: #e8eefc; }
+
+/* Paletten */
+.paletten-head { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 12px; }
+.palette-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; margin-bottom: 12px; }
+.palette-card.active { border-color: var(--accent); }
+.palette-card .p-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.palette-card .p-name { font-weight: 700; }
+.palette-card .p-actions { display: flex; gap: 6px; }
+.chip { width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18); cursor: pointer; padding: 0; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.chip-row .add-chip { width: 34px; height: 34px; border-radius: 8px; border: 1px dashed var(--border);
+  background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
+.use-btn.active { background: var(--accent); color: #17120c; border-color: var(--accent); font-weight: 700; }
+
+/* Toast + Dialog */
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + var(--sab));
+  background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+  padding: 10px 18px; border-radius: 999px; z-index: 50; box-shadow: 0 6px 24px rgba(0,0,0,0.4); }
+.dlg { background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 18px; max-width: 340px; width: calc(100vw - 48px); }
+.dlg::backdrop { background: rgba(0,0,0,0.5); }
+.dlg-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+
+/* Desktop */
+@media (min-width: 720px) {
+  .tabs { justify-content: center; }
+  .tab { flex: 0 0 auto; padding: 10px 22px; }
+  .color-list { grid-template-columns: 1fr 1fr; }
+}
+
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-dot"></span>Farbmixer</div>
+  <div class="palette-pill" id="activePaletteName" title="Aktive Palette"></div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab active" data-view="bild" role="tab">Bild</button>
+  <button class="tab" data-view="rad" role="tab">Farbrad</button>
+  <button class="tab" data-view="farben" role="tab">Farben <span id="colorCount" class="badge">0</span></button>
+  <button class="tab" data-view="paletten" role="tab">Paletten</button>
+</nav>
+
+<main id="main">
+
+  <!-- ======== BILD ======== -->
+  <section class="view" id="view-bild">
+    <div class="dropzone" id="dropzone">
+      <input type="file" id="fileInput" accept="image/*" hidden>
+      <p><strong>Bild hierher ziehen</strong> oder tippen, um es auszuwählen.</p>
+      <p class="hint">Dann auf eine Stelle tippen, um die Farbe aufzunehmen.</p>
+    </div>
+    <div id="imgWrap" class="img-wrap" hidden>
+      <canvas id="imgCanvas"></canvas>
+      <div class="img-actions">
+        <button id="btnNewImg" class="btn ghost">Anderes Bild</button>
+        <span class="hint" id="pickHint">Tippen = Farbe aufnehmen</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======== FARBRAD ======== -->
+  <section class="view" id="view-rad" hidden>
+    <div class="wheel-row">
+      <canvas id="wheelCanvas" width="280" height="280" aria-label="Farbrad"></canvas>
+      <div class="wheel-side">
+        <label class="field"><span>Helligkeit</span><input type="range" id="wheelVal" min="0" max="100" value="85"></label>
+        <label class="field"><span>Hex</span><input type="text" id="wheelHex" class="input" value="#808080" maxlength="7" inputmode="latin"></label>
+        <button id="btnWheelAdd" class="btn primary">Farbe aufnehmen</button>
+      </div>
+    </div>
+    <p class="hint">Im Rad tippen/ziehen wählt den Ton, der Regler die Helligkeit. Oder Hex direkt eingeben.</p>
+  </section>
+
+  <!-- ======== FARBEN ======== -->
+  <section class="view" id="view-farben" hidden>
+    <div class="farben-head">
+      <h2>Aufgenommene Farben</h2>
+      <label class="field small"><span>Menge</span>
+        <select id="unitAmount" class="input">
+          <option value="100">100 ml</option>
+          <option value="50">50 ml</option>
+          <option value="250">250 ml</option>
+        </select>
+      </label>
+    </div>
+    <div id="colorList" class="color-list"></div>
+    <div id="colorEmpty" class="empty">Noch keine Farben. Nimm welche per Bild oder Farbrad auf.</div>
+  </section>
+
+  <!-- ======== PALETTEN ======== -->
+  <section class="view" id="view-paletten" hidden>
+    <div class="paletten-head">
+      <h2>Paletten</h2>
+      <button id="btnNewPalette" class="btn ghost">+ Neue Palette</button>
+    </div>
+    <div id="paletteList"></div>
+  </section>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+
+<dialog id="dlgColor" class="dlg">
+  <form method="dialog" id="dlgColorForm">
+    <h3 id="dlgColorTitle">Farbe bearbeiten</h3>
+    <label class="field"><span>Name</span><input id="dlgName" class="input" type="text" maxlength="40"></label>
+    <label class="field"><span>Hex (#RRGGBB)</span><input id="dlgHex" class="input" type="text" maxlength="7" placeholder="#AABBCC"></label>
+    <div class="dlg-actions">
+      <button type="button" id="dlgDelete" class="btn danger" hidden>Löschen</button>
+      <button type="button" id="dlgCancel" class="btn ghost">Abbrechen</button>
+      <button type="submit" id="dlgSave" class="btn primary">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const BASIS_S = [
+  [0.0440,0.0361,0.0283,0.0208,0.0119,0.0034,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0026,0.0241,0.0910,0.2238,0.4239,0.6926,1.0011,1.2093,1.2507,1.2507,1.2507,1.2507,1.2507,1.2507,1.2507,1.2507,1.2507],
+  [0.0000,0.0000,0.0000,0.0000,0.0025,0.0307,0.1265,0.2768,0.4523,0.6487,0.8407,0.9836,1.0845,1.1131,1.0988,1.0647,1.0083,0.8910,0.7028,0.4493,0.1929,0.0276,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000],
+  [1.2067,1.2146,1.2223,1.2299,1.2362,1.2166,1.1242,0.9739,0.7984,0.6019,0.4100,0.2670,0.1661,0.1375,0.1493,0.1619,0.1513,0.1359,0.1239,0.1087,0.0567,0.0138,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000]
+];
+
+const CMF10 = [
+  [400,0.014310000,0.000396000,0.067850010],
+  [410,0.043510000,0.001210000,0.207400000],
+  [420,0.134380000,0.004000000,0.645600000],
+  [430,0.283900000,0.011600000,1.385600000],
+  [440,0.348280000,0.023000000,1.747060000],
+  [450,0.336200000,0.038000000,1.772110000],
+  [460,0.290800000,0.060000000,1.669200000],
+  [470,0.195360000,0.090980000,1.287640000],
+  [480,0.095640000,0.139020000,0.812950100],
+  [490,0.032010000,0.208020000,0.465180000],
+  [500,0.004900000,0.323000000,0.272000000],
+  [510,0.009300000,0.503000000,0.158200000],
+  [520,0.063270000,0.710000000,0.078249990],
+  [530,0.165500000,0.862000000,0.042160000],
+  [540,0.290400000,0.954000000,0.020300000],
+  [550,0.433449900,0.994950100,0.008749999],
+  [560,0.594500000,0.995000000,0.003900000],
+  [570,0.762100000,0.952000000,0.002100000],
+  [580,0.916300000,0.870000000,0.001650001],
+  [590,1.026300000,0.757000000,0.001100000],
+  [600,1.062200000,0.631000000,0.000800000],
+  [610,1.002600000,0.503000000,0.000340000],
+  [620,0.854449900,0.381000000,0.000190000],
+  [630,0.642400000,0.265000000,0.000050000],
+  [640,0.447900000,0.175000000,0.000020000],
+  [650,0.283500000,0.107000000,0.000000000],
+  [660,0.164900000,0.061000000,0.000000000],
+  [670,0.087400000,0.032000000,0.000000000],
+  [680,0.046770000,0.017000000,0.000000000],
+  [690,0.022700000,0.008210000,0.000000000],
+  [700,0.011359160,0.004102000,0.000000000]
+];
+
+</script>
+<script>
+// Farbmixer-Engine: sRGB -> Reflexionsspektrum -> Kubelka-Munk -> sRGB
+// Exakte Portierung von _work/model.py (fit14-Basis) + Rezept-Optimierer aus _work/suite.py.
+// Hex ist nur Ein-/Ausgabeformat; gemischt wird spektral (K/S), Rezepte in % / Teilen.
+"use strict";
+
+const R_MIN = 0.07;
+const M_XYZ2RGB = [
+  [3.2404548360, -1.5371388501, -0.4985315469],
+  [-0.9692663899, 1.8760109288, 0.0415560823],
+  [0.0556434196, -0.2040258543, 1.0572251625],
+];
+
+// ---------- sRGB ----------
+function srgbLin1(c) {
+  c = Math.min(1, Math.max(0, c));
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+function srgbEnc1(c) {
+  c = Math.min(1, Math.max(0, c));
+  return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+}
+function srgbLin(rgb) { return rgb.map(srgbLin1); }   // hex255/255 -> linear
+function srgbEnc(rgb) { return rgb.map(srgbEnc1); }   // linear -> 0..1
+
+function hexToRgb255(hex) {
+  const h = hex.replace("#", "");
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+function rgb255ToHex(r, g, b) {
+  const f = (x) => Math.round(Math.min(255, Math.max(0, x))).toString(16).padStart(2, "0");
+  return ("#" + f(r) + f(g) + f(b)).toUpperCase();
+}
+function rgb01ToHex(rgbLin) {
+  const e = srgbEnc(rgbLin);
+  return rgb255ToHex(e[0] * 255, e[1] * 255, e[2] * 255);
+}
+
+// ---------- Spektren (WL 400..700, 10 nm) ----------
+const WL = Array.from({ length: 31 }, (_, i) => 400 + i * 10);
+const NWL = 31;
+
+function spectraOfRgb(rgbLin) {
+  const v = rgbLin.map((x) => Math.min(1, Math.max(0, x)));
+  const spec = new Array(NWL).fill(0);
+  for (let j = 0; j < NWL; j++) spec[j] = v[0] * BASIS_S[0][j] + v[1] * BASIS_S[1][j] + v[2] * BASIS_S[2][j];
+  return spec;
+}
+
+function ksOfSpec(spec) {
+  const ks = new Array(NWL);
+  for (let j = 0; j < NWL; j++) {
+    const R = Math.min(1, Math.max(R_MIN, spec[j]));
+    ks[j] = ((1 - R) * (1 - R)) / (2 * R);
+  }
+  return ks;
+}
+function specOfKs(ks) {
+  const out = new Array(NWL);
+  for (let j = 0; j < NWL; j++) out[j] = 1 + ks[j] - Math.sqrt(ks[j] * ks[j] + 2 * ks[j]);
+  return out;
+}
+
+// ---------- XYZ / Lab / sRGB ----------
+const WHITE_XYZ = (() => {
+  const whiteSpec = spectraOfRgb([1, 1, 1]);
+  const w = [0, 0, 0];
+  for (let j = 0; j < NWL; j++) { w[0] += CMF10[j][1] * whiteSpec[j]; w[1] += CMF10[j][2] * whiteSpec[j]; w[2] += CMF10[j][3] * whiteSpec[j]; }
+  return w;
+})();
+
+function specToXyz(spec) {
+  const xyz = [0, 0, 0];
+  for (let j = 0; j < NWL; j++) { xyz[0] += CMF10[j][1] * spec[j]; xyz[1] += CMF10[j][2] * spec[j]; xyz[2] += CMF10[j][3] * spec[j]; }
+  return xyz;
+}
+
+function xyzToLab(xyz) {
+  const t = [xyz[0] / WHITE_XYZ[0], xyz[1] / WHITE_XYZ[1], xyz[2] / WHITE_XYZ[2]];
+  const eps = 216 / 24389, kap = 24389 / 27;
+  const f = t.map((v) => (v > eps ? Math.cbrt(v) : (kap * v + 16) / 116));
+  return [116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])];
+}
+
+function xyzToRgb01(xyz) {
+  const rgb = [
+    M_XYZ2RGB[0][0] * xyz[0] + M_XYZ2RGB[0][1] * xyz[1] + M_XYZ2RGB[0][2] * xyz[2],
+    M_XYZ2RGB[1][0] * xyz[0] + M_XYZ2RGB[1][1] * xyz[1] + M_XYZ2RGB[1][2] * xyz[2],
+    M_XYZ2RGB[2][0] * xyz[0] + M_XYZ2RGB[2][1] * xyz[1] + M_XYZ2RGB[2][2] * xyz[2],
+  ];
+  if (Math.min(...rgb) < -1e-9 || Math.max(...rgb) > 1 + 1e-9) {
+    const Y = 0.2126729 * rgb[0] + 0.7151522 * rgb[1] + 0.0721750 * rgb[2];
+    const a = Math.min(1, Math.max(0, Y));
+    const anchor = [a, a, a];
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2;
+      const rr = [anchor[0] + (rgb[0] - anchor[0]) * mid, anchor[1] + (rgb[1] - anchor[1]) * mid, anchor[2] + (rgb[2] - anchor[2]) * mid];
+      if (Math.min(...rr) >= -1e-9 && Math.max(...rr) <= 1 + 1e-9) lo = mid; else hi = mid;
+    }
+    for (let i = 0; i < 3; i++) rgb[i] = anchor[i] + (rgb[i] - anchor[i]) * lo;
+  }
+  return rgb.map((x) => Math.min(1, Math.max(0, x)));
+}
+
+function rgbFromSpec(spec) {
+  const xyz = specToXyz(spec);
+  return xyzToRgb01([xyz[0] / WHITE_XYZ[0] * 0.95047, xyz[1] / WHITE_XYZ[1] * 1.0, xyz[2] / WHITE_XYZ[2] * 1.08883]);
+}
+
+// Lab eines sRGB-Hex IM MODELLRAUM (Referenzweiss = Modellweiss)
+function labOfHex(hex) {
+  const lin = srgbLin(hexToRgb255(hex).map((x) => x / 255));
+  return xyzToLab(specToXyz(spectraOfRgb(lin)));
+}
+
+// ---------- CIEDE2000 (verifiziert: 34/34 Sharma-Paare) ----------
+function de2000(lab1, lab2) {
+  const [L1, a1, b1] = lab1, [L2, a2, b2] = lab2;
+  const C1 = Math.hypot(a1, b1), C2 = Math.hypot(a2, b2);
+  const Cb = (C1 + C2) / 2;
+  const G = Cb > 0 ? 0.5 * (1 - Math.sqrt(Math.pow(Cb, 7) / (Math.pow(Cb, 7) + Math.pow(25, 7)))) : 0;
+  const a1p = (1 + G) * a1, a2p = (1 + G) * a2;
+  const C1p = Math.hypot(a1p, b1), C2p = Math.hypot(a2p, b2);
+  const h1p = (a1p !== 0 || b1 !== 0) ? ((Math.atan2(b1, a1p) * 180 / Math.PI) % 360 + 360) % 360 : 0;
+  const h2p = (a2p !== 0 || b2 !== 0) ? ((Math.atan2(b2, a2p) * 180 / Math.PI) % 360 + 360) % 360 : 0;
+  const dL = L2 - L1, dC = C2p - C1p;
+  let dhp = 0;
+  if (C1p * C2p !== 0) {
+    dhp = h2p - h1p;
+    if (dhp > 180) dhp -= 360; else if (dhp < -180) dhp += 360;
+  }
+  const dH = 2 * Math.sqrt(C1p * C2p) * Math.sin((dhp * Math.PI / 180) / 2);
+  const Lb = (L1 + L2) / 2, Cb2 = (C1p + C2p) / 2;
+  let hb;
+  if (C1p * C2p === 0) hb = h1p + h2p;
+  else {
+    hb = (h1p + h2p) / 2;
+    if (Math.abs(h1p - h2p) > 180) { if (h1p + h2p < 360) hb += 180; else hb -= 180; }
+  }
+  const T = 1 - 0.17 * Math.cos((hb - 30) * Math.PI / 180) + 0.24 * Math.cos((2 * hb) * Math.PI / 180)
+    + 0.32 * Math.cos((3 * hb + 6) * Math.PI / 180) - 0.20 * Math.cos((4 * hb - 63) * Math.PI / 180);
+  const dtheta = 30 * Math.exp(-Math.pow((hb - 275) / 25, 2));
+  const Rc = Cb2 > 0 ? 2 * Math.sqrt(Math.pow(Cb2, 7) / (Math.pow(Cb2, 7) + Math.pow(25, 7))) : 0;
+  const Sl = 1 + 0.015 * Math.pow(Lb - 50, 2) / Math.sqrt(20 + Math.pow(Lb - 50, 2));
+  const Sc = 1 + 0.045 * Cb2;
+  const Sh = 1 + 0.015 * Cb2 * T;
+  const Rt = -Math.sin((2 * dtheta) * Math.PI / 180) * Rc;
+  const val = Math.pow(dL / Sl, 2) + Math.pow(dC / Sc, 2) + Math.pow(dH / Sh, 2) + Rt * (dC / Sc) * (dH / Sh);
+  return Math.sqrt(Math.max(val, 0));
+}
+
+// ---------- Rezept-Optimierer ----------
+function lchOf(lab) {
+  const C = Math.hypot(lab[1], lab[2]);
+  const H = ((Math.atan2(lab[2], lab[1]) * 180 / Math.PI) % 360 + 360) % 360;
+  return { L: lab[0], C, H };
+}
+function hueDiff(a, b) {
+  const d = Math.abs(a - b) % 360;
+  return Math.min(d, 360 - d);
+}
+
+class RecipeEngine {
+  constructor(colors) {
+    // colors: [{name, hex}] — KS + Lab (direkt aus den Spektren, nicht via Roundtrip)
+    this.colors = colors;
+    this.KS = colors.map((c) => ksOfSpec(spectraOfRgb(srgbLin(hexToRgb255(c.hex).map((x) => x / 255)))));
+    this.LAB = colors.map((c) => labOfHex(c.hex));
+  }
+  mixLab(idx, w) {
+    const ks = new Array(NWL).fill(0);
+    for (let k = 0; k < idx.length; k++) for (let j = 0; j < NWL; j++) ks[j] += w[k] * this.KS[idx[k]][j];
+    return xyzToLab(specToXyz(specOfKs(ks)));
+  }
+  mixRgb(idx, w) {
+    const ks = new Array(NWL).fill(0);
+    for (let k = 0; k < idx.length; k++) for (let j = 0; j < NWL; j++) ks[j] += w[k] * this.KS[idx[k]][j];
+    return rgbFromSpec(specOfKs(ks));
+  }
+  candidates(lt, maxN = 5) {
+    const dists = this.LAB.map((lab) => de2000(lt, lab));
+    const t = lchOf(lt);
+    const idx = [];
+    for (let i = 0; i < this.LAB.length; i++) {
+      const l = lchOf(this.LAB[i]);
+      const neutral = l.C < 18;
+      const hueOk = t.C >= 8 && l.C >= 18 && hueDiff(l.H, t.H) <= 100;
+      if (neutral || hueOk) idx.push(i);
+    }
+    idx.sort((a, b) => dists[a] - dists[b]);
+    return { idx: idx.slice(0, maxN), dists };
+  }
+  descend(idx, lt, w0) {
+    const de = (w) => de2000(this.mixLab(idx, w), lt);
+    let w = w0.slice(), d = de(w);
+    for (const st of [0.25, 0.08, 0.02]) {
+      for (let sweep = 0; sweep < 80; sweep++) {
+        let improved = false;
+        for (let i = 0; i < idx.length; i++) {
+          for (const sgn of [1, -1]) {
+            const w2 = w.slice();
+            w2[i] = Math.max(0, w2[i] + sgn * st);
+            const s = w2.reduce((a, b) => a + b, 0);
+            if (s <= 0) continue;
+            for (let k = 0; k < w2.length; k++) w2[k] /= s;
+            const d2 = de(w2);
+            if (d2 < d - 1e-9) { w = w2; d = d2; improved = true; }
+          }
+        }
+        if (!improved) break;
+      }
+    }
+    return { w, d };
+  }
+  optimize(targetHex) {
+    const lt = labOfHex(targetHex);
+    const { idx, dists } = this.candidates(lt);
+    if (dists[idx[0]] <= 4.0) {
+      return { parts: [{ i: idx[0], frac: 1 }], dE: 0, identity: true, rgb: this.colors[idx[0]].hex };
+    }
+    const n = idx.length;
+    const seeds = [];
+    for (let k = 0; k < n; k++) { const w = new Array(n).fill(0); w[k] = 1; seeds.push(w); }
+    for (const r of [2, 3]) {
+      const combos = (function* (arr, r) {
+        const rec = function* (start, acc) {
+          if (acc.length === r) { yield acc.slice(); return; }
+          for (let i = start; i < arr.length; i++) { acc.push(arr[i]); yield* rec(i + 1, acc); acc.pop(); }
+        };
+        yield* rec(0, []);
+      })([...Array(n).keys()], r);
+      for (const cb of combos) {
+        const w = new Array(n).fill(0);
+        for (const c of cb) w[c] = 1 / r;
+        seeds.push(w);
+      }
+    }
+    seeds.push(new Array(n).fill(1 / n));
+    let bw = null, bd = Infinity;
+    for (const w0 of seeds) {
+      const { w, d } = this.descend(idx, lt, w0);
+      if (d < bd) { bw = w.slice(); bd = d; }
+    }
+    // Pruning: <2 % streichen, renormalisieren, IMMER auf Top-3 kappen (max. 3 Zutaten),
+    // dann dE/rgb aus den FINALEN Gewichten berechnen (Konsistenz zwischen Rezept und Swatch)
+    let w = bw.slice();
+    for (let k = 0; k < n; k++) if (w[k] < 0.02) w[k] = 0;
+    let s = w.reduce((a, b) => a + b, 0);
+    if (s <= 0) { for (let k = 0; k < n; k++) w[k] = bw[k]; s = w.reduce((a, b) => a + b, 0) || 1; }
+    for (let k = 0; k < n; k++) w[k] /= s;
+    const order = w.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]);
+    const w2 = new Array(n).fill(0);
+    for (let k = 0; k < Math.min(3, order.length); k++) w2[order[k][1]] = w[order[k][1]];
+    let s2 = w2.reduce((a, b) => a + b, 0);
+    if (s2 <= 0) { w2[order[0][1]] = 1; s2 = 1; }
+    for (let k = 0; k < n; k++) w2[k] /= s2;
+    // finale 2%-Kurve: filtering + Renormalisierung, dann dE/rgb aus genau diesen Gewichten
+    for (let k = 0; k < n; k++) if (w2[k] < 0.02) w2[k] = 0;
+    s2 = w2.reduce((a, b) => a + b, 0) || 1;
+    for (let k = 0; k < n; k++) w2[k] /= s2;
+    bw = w2;
+    bd = de2000(this.mixLab(idx, bw), lt);
+    const parts = [];
+    for (let k = 0; k < n; k++) if (bw[k] >= 0.02) parts.push({ i: idx[k], frac: bw[k] });
+    parts.sort((a, b) => b.frac - a.frac);
+    return { parts, dE: bd, identity: false, rgb: rgb01ToHex(this.mixRgb(idx, bw)) };
+  }
+}
+
+// Prozent -> Teile (kleinste ganze Ratio, mind. 1)
+function fracsToParts(fracs) {
+  const pct = fracs.map((f) => f * 100);
+  const rounded = pct.map((p) => Math.max(1, Math.round(p)));
+  const g = rounded.reduce((a, b) => gcd(a, b));
+  return rounded.map((x) => x / g);
+}
+function gcd(a, b) { return b === 0 ? a : gcd(b, a % b); }
+
+</script>
+<script>
+// Standard-Paletten (Farbwerte sind gesampelte Näherungen, in der App editierbar)
+"use strict";
+
+const DEFAULT_PALETTES = [
+  {
+    id: "primaer",
+    name: "3 Primärfarben",
+    colors: [
+      { name: "Rot", hex: "#D6382B" },
+      { name: "Gelb", hex: "#F0E23C" },
+      { name: "Blau", hex: "#1B4B9B" },
+    ],
+  },
+  {
+    id: "magnete",
+    name: "Magnete (Blau + Gelb)",
+    colors: [
+      { name: "Magnetblau", hex: "#1E50A2" },
+      { name: "Magnetgelb", hex: "#FFC800" },
+    ],
+  },
+  {
+    id: "marabu18",
+    name: "Marabu Acrylic 18er (1210000000201)",
+    colors: [
+      { name: "Titanweiß", hex: "#F6F3EC" },
+      { name: "Zitronengelb", hex: "#F0E23C" },
+      { name: "Gelbocker", hex: "#C69A3E" },
+      { name: "Orangegelb", hex: "#F5A81C" },
+      { name: "Zinnoberrot", hex: "#E04A2A" },
+      { name: "Scharlachrot", hex: "#D6382B" },
+      { name: "Purpurrot", hex: "#B23A57" },
+      { name: "Smaragdgrün", hex: "#189A5C" },
+      { name: "Viridiangrün", hex: "#1E8A6E" },
+      { name: "Saftgrün", hex: "#57742F" },
+      { name: "Cyanblau dunkel", hex: "#157F86" },
+      { name: "Himmelblau", hex: "#6FAEDF" },
+      { name: "Phthaloblau", hex: "#1B4B9B" },
+      { name: "Siena", hex: "#B9834B" },
+      { name: "Siena gebrannt", hex: "#8C4F2F" },
+      { name: "Umbra gebrannt", hex: "#6B4A33" },
+      { name: "Vandyke Braun", hex: "#4E3A28" },
+      { name: "Schwarz", hex: "#232323" },
+    ],
+  },
+];
+
+</script>
+<script>
+// Farbmixer — App-Logik (Zustand, Bild-Picker, Farbrad, Rezepte, Paletten)
+"use strict";
+
+/* ---------------- Zustand ---------------- */
+const STORE_KEY = "farbmixer.v1";
+const state = {
+  palettes: [],
+  activePaletteId: null,
+  colors: [],          // Hex-Strings der aufgenommenen Farben
+  unitAmount: 100,     // ml-Gesamtmenge für die Teile-Anzeige
+};
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) Object.assign(state, JSON.parse(raw));
+  } catch (e) { /* frisch starten */ }
+  if (!state.palettes || state.palettes.length === 0) {
+    state.palettes = JSON.parse(JSON.stringify(DEFAULT_PALETTES));
+    state.activePaletteId = state.palettes[2] ? state.palettes[2].id : state.palettes[0].id;
+  }
+  if (!state.colors) state.colors = [];
+}
+function saveState() {
+  localStorage.setItem(STORE_KEY, JSON.stringify({
+    palettes: state.palettes, activePaletteId: state.activePaletteId,
+    colors: state.colors, unitAmount: state.unitAmount,
+  }));
+}
+function activePalette() {
+  return state.palettes.find((p) => p.id === state.activePaletteId) || state.palettes[0];
+}
+
+/* ---------------- Hilfen ---------------- */
+const $ = (sel) => document.querySelector(sel);
+function toast(msg, ms = 1800) {
+  const t = $("#toast");
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { t.hidden = true; }, ms);
+}
+function normHex(s) {
+  s = (s || "").trim().replace(/^#?/, "");
+  if (!/^[0-9a-fA-F]{6}$/.test(s)) return null;
+  return "#" + s.toUpperCase();
+}
+function dEBadgeClass(d) {
+  return d <= 3 ? "" : d <= 8 ? "warn" : "bad";
+}
+function de(x, nd = 1) { return x.toFixed(nd).replace(".", ","); }
+
+/* ---------------- Tabs ---------------- */
+document.querySelectorAll(".tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".view").forEach((v) => { v.hidden = v.id !== "view-" + btn.dataset.view; });
+    if (btn.dataset.view === "paletten") renderPalettes();
+    if (btn.dataset.view === "farben") renderColors();
+  });
+});
+
+/* ---------------- Rezept-Engine ---------------- */
+let engine = null;
+function refreshEngine() {
+  const p = activePalette();
+  engine = new RecipeEngine(p.colors.map((c) => ({ name: c.name, hex: c.hex })));
+  $("#activePaletteName").textContent = "Palette: " + p.name;
+}
+function recipeFor(hex) {
+  if (!engine) refreshEngine();
+  return engine.optimize(hex);
+}
+function fracsList(r) { return r.parts.map((p) => p.frac); }
+
+/* ---------------- Farben-Verwaltung ---------------- */
+function addColor(hex) {
+  const h = normHex(hex);
+  if (!h) { toast("Ungültiger Hexwert"); return false; }
+  if (state.colors.includes(h)) { toast("Farbe ist schon in der Liste"); return false; }
+  state.colors.push(h);
+  saveState(); renderColors();
+  toast("Farbe aufgenommen: " + h);
+  return true;
+}
+function removeColor(hex) {
+  state.colors = state.colors.filter((c) => c !== hex);
+  saveState(); renderColors();
+}
+
+function renderColors() {
+  const list = $("#colorList");
+  $("#colorCount").textContent = state.colors.length;
+  $("#colorEmpty").hidden = state.colors.length > 0;
+  list.innerHTML = "";
+  state.colors.forEach((hex) => {
+    const r = recipeFor(hex);
+    const card = document.createElement("div");
+    card.className = "color-card";
+    const head = document.createElement("div");
+    head.className = "head";
+    head.innerHTML = `
+      <div class="swatch" style="background:${hex}"></div>
+      <div class="meta">
+        <div class="name">Zielfarbe</div>
+        <div class="hex">${hex}</div>
+      </div>
+      <button class="del-btn" title="Entfernen" aria-label="Entfernen">✕</button>`;
+    // Naechste Palettenfarbe als Hinweis
+    try {
+      const labT = labOfHex(hex);
+      let bi = 0, bdNear = Infinity;
+      engine.LAB.forEach((l, i) => { const d = de2000(labT, l); if (d < bdNear) { bdNear = d; bi = i; } });
+      if (bdNear < 15) {
+        const hexEl = head.querySelector(".meta");
+        hexEl.insertAdjacentHTML("beforeend",
+          `<div class="hex">ähnlich: ${escapeHtml(engine.colors[bi].name)} (ΔE ${de(bdNear)})</div>`);
+      }
+    } catch (e) { /* ignorieren */ }
+    const recipe = document.createElement("div");
+    recipe.className = "recipe";
+    recipe.hidden = true;
+
+    // Rezeptinhalt — angezeigte Anteile renormalisieren (Summe = 100 % / Menge)
+    const total = state.unitAmount;
+    const rawFr = r.parts.map((p) => p.frac);
+    const rawSum = rawFr.reduce((a, b) => a + b, 0) || 1;
+    const fr = rawFr.map((f) => f / rawSum);
+    const partsRatio = fracsToParts(fr);
+    let rowsHtml = "";
+    const barSegs = [];
+    r.parts.forEach((p, k) => {
+      const c = engine.colors[p.i];
+      const pct = fr[k] * 100;
+      const ml = de(fr[k] * total);
+      const colorSwatch = (r.identity && p.frac === 1) ? c.hex : rgb01ToHex(engine.mixRgb([p.i], [1]));
+      rowsHtml += `<div class="row">
+        <div class="swatch" style="background:${colorSwatch}"></div>
+        <div class="name">${escapeHtml(c.name)}</div>
+        <div class="pct">${de(pct)} %</div>
+        <div class="parts">${partsRatio[k]} ${partsRatio[k] === 1 ? "Teil" : "Teile"}</div>
+        <div class="ml">${ml} ml</div>
+      </div>`;
+      barSegs.push(`<span style="width:${pct}%;background:${c.hex}"></span>`);
+    });
+    const dEClass = dEBadgeClass(r.dE);
+    const badges = (r.identity ? `<span class="identity-badge">Palette</span>` : "")
+      + `<span class="de-badge ${dEClass}" title="Farbabweichung ΔE2000 (Modellraum)">ΔE ${de(r.dE)}</span>`;
+    recipe.innerHTML = `
+      <div class="bar">${barSegs.join("")}</div>
+      ${rowsHtml}
+      <div class="recipe-foot">
+        <span>Mischung ergibt: <span class="swatch mini" style="background:${r.rgb};display:inline-block;vertical-align:-6px"></span> <strong style="color:var(--text)">${r.rgb}</strong></span>
+        <span>${badges}</span>
+      </div>`;
+
+    head.querySelector(".del-btn").addEventListener("click", (e) => { e.stopPropagation(); removeColor(hex); });
+    head.addEventListener("click", () => { recipe.hidden = !recipe.hidden; });
+    card.appendChild(head);
+    card.appendChild(recipe);
+    list.appendChild(card);
+  });
+}
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+$("#unitAmount").addEventListener("change", (e) => {
+  state.unitAmount = parseInt(e.target.value, 10);
+  saveState(); renderColors();
+});
+
+/* ---------------- Bild-Picker ---------------- */
+const imgState = { img: null, scale: 1 };
+const dropzone = $("#dropzone"), fileInput = $("#fileInput");
+dropzone.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => { if (fileInput.files[0]) loadFile(fileInput.files[0]); });
+["dragover", "dragenter"].forEach((ev) => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add("drag"); }));
+["dragleave", "drop"].forEach((ev) => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove("drag"); }));
+dropzone.addEventListener("drop", (e) => {
+  const f = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) loadFile(f);
+});
+$("#btnNewImg").addEventListener("click", () => fileInput.click());
+
+function loadFile(file) {
+  if (!file.type.startsWith("image/")) { toast("Keine Bilddatei"); return; }
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    imgState.img = img;
+    const maxW = 1600;
+    imgState.scale = Math.min(1, maxW / img.naturalWidth);
+    const cv = $("#imgCanvas");
+    cv.width = Math.round(img.naturalWidth * imgState.scale);
+    cv.height = Math.round(img.naturalHeight * imgState.scale);
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    dropzone.hidden = true;
+    $("#imgWrap").hidden = false;
+    URL.revokeObjectURL(url);
+  };
+  img.onerror = () => { toast("Bild konnte nicht geladen werden"); URL.revokeObjectURL(url); };
+  img.src = url;
+}
+
+const loupe = document.createElement("div");
+loupe.id = "loupe";
+const loupeCanvas = document.createElement("canvas");
+loupeCanvas.width = loupeCanvas.height = 96;
+loupe.appendChild(loupeCanvas);
+$("#imgWrap").appendChild(loupe);
+
+function canvasPos(evt) {
+  const cv = $("#imgCanvas");
+  const rect = cv.getBoundingClientRect();
+  const cx = (evt.touches ? evt.touches[0].clientX : evt.clientX) - rect.left;
+  const cy = (evt.touches ? evt.touches[0].clientY : evt.clientY) - rect.top;
+  return { x: Math.max(0, Math.min(cv.width - 1, Math.round(cx * cv.width / rect.width))),
+           y: Math.max(0, Math.min(cv.height - 1, Math.round(cy * cv.height / rect.height))) };
+}
+function pickHexAt(x, y) {
+  const cv = $("#imgCanvas");
+  const d = cv.getContext("2d").getImageData(x, y, 1, 1).data;
+  return rgb255ToHex(d[0], d[1], d[2]);
+}
+function drawLoupe(x, y) {
+  const cv = $("#imgCanvas");
+  const lctx = loupeCanvas.getContext("2d");
+  const src = 48; // Quell-Ausschnitt (Pixel) um x,y
+  lctx.imageSmoothingEnabled = false;
+  lctx.fillStyle = "#000";
+  lctx.fillRect(0, 0, 96, 96);
+  lctx.drawImage(cv, Math.max(0, x - src / 2), Math.max(0, y - src / 2), src, src, 0, 0, 96, 96);
+  // Fadenkreuz
+  lctx.strokeStyle = "rgba(255,255,255,0.9)";
+  lctx.lineWidth = 1.5;
+  lctx.beginPath(); lctx.moveTo(48, 40); lctx.lineTo(48, 56); lctx.moveTo(40, 48); lctx.lineTo(56, 48); lctx.stroke();
+}
+
+const imgCanvas = $("#imgCanvas");
+imgCanvas.addEventListener("mousemove", (e) => {
+  const { x, y } = canvasPos(e);
+  drawLoupe(x, y);
+  const rect = imgCanvas.getBoundingClientRect();
+  const wrapRect = $("#imgWrap").getBoundingClientRect();
+  loupe.style.display = "block";
+  loupe.style.left = (e.clientX - wrapRect.left - 48 + $("#main").scrollLeft * 0) + "px";
+  loupe.style.top = (e.clientY - wrapRect.top - 48) + "px";
+  loupe.style.borderColor = pickHexAt(x, y);
+});
+imgCanvas.addEventListener("mouseleave", () => { loupe.style.display = "none"; });
+imgCanvas.addEventListener("click", (e) => {
+  const { x, y } = canvasPos(e);
+  addColor(pickHexAt(x, y));
+});
+// Touch: Lupe sofort zeigen; kurzer, ruhiger Tap nimmt die Farbe auf
+let touchStart = null;
+imgCanvas.addEventListener("touchstart", (e) => {
+  e.preventDefault();
+  const { x, y } = canvasPos(e);
+  const t = e.touches[0];
+  const wrapRect = $("#imgWrap").getBoundingClientRect();
+  loupe.style.display = "block";
+  loupe.style.left = (t.clientX - wrapRect.left - 48) + "px";
+  loupe.style.top = (t.clientY - wrapRect.top - 48 - 70) + "px";
+  loupe.style.borderColor = pickHexAt(x, y);
+  drawLoupe(x, y);
+  touchStart = { x: t.clientX, y: t.clientY, t: Date.now() };
+}, { passive: false });
+imgCanvas.addEventListener("touchmove", (e) => {
+  e.preventDefault();
+  const { x, y } = canvasPos(e);
+  const t = e.touches[0];
+  const wrapRect = $("#imgWrap").getBoundingClientRect();
+  loupe.style.left = (t.clientX - wrapRect.left - 48) + "px";
+  loupe.style.top = (t.clientY - wrapRect.top - 48 - 70) + "px";
+  loupe.style.borderColor = pickHexAt(x, y);
+  drawLoupe(x, y);
+  touchStart.moved = Math.hypot(t.clientX - touchStart.x, t.clientY - touchStart.y) > 12;
+}, { passive: false });
+imgCanvas.addEventListener("touchend", (e) => {
+  e.preventDefault();
+  const dur = Date.now() - touchStart.t;
+  const moved = touchStart.moved;
+  loupe.style.display = "none";
+  if (!moved && dur < 600) {
+    const t = e.changedTouches[0];
+    const { x, y } = canvasPos({ touches: [{ clientX: t.clientX, clientY: t.clientY }] });
+    addColor(pickHexAt(x, y));
+  }
+}, { passive: false });
+
+/* ---------------- Farbrad ---------------- */
+const wheelCanvas = $("#wheelCanvas");
+const wheelCtx = wheelCanvas.getContext("2d");
+let wheelHue = 30, wheelSat = 0.75, wheelVal = 0.85;
+
+function drawWheel() {
+  const R = wheelCanvas.width / 2;
+  const img = wheelCtx.createImageData(wheelCanvas.width, wheelCanvas.height);
+  for (let py = 0; py < wheelCanvas.height; py++) {
+    for (let px = 0; px < wheelCanvas.width; px++) {
+      const dx = px - R, dy = py - R;
+      const dist = Math.sqrt(dx * dx + dy * dy) / R;
+      let col = [0, 0, 0, 0];
+      if (dist <= 1) {
+        const ang = ((Math.atan2(dy, dx) * 180 / Math.PI) % 360 + 360) % 360;
+        const sat = Math.min(1, dist);
+        col = hsvToRgb(ang, sat, 1);
+        col.push(255);
+      }
+      const o = (py * wheelCanvas.width + px) * 4;
+      img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2]; img.data[o + 3] = col[3];
+    }
+  }
+  wheelCtx.putImageData(img, 0, 0);
+}
+function hsvToRgb(h, s, v) {
+  const c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
+  let r = 0, g = 0, b = 0;
+  if (h < 60) { r = c; g = x; } else if (h < 120) { r = x; g = c; }
+  else if (h < 180) { g = c; b = x; } else if (h < 240) { g = x; b = c; }
+  else if (h < 300) { r = x; b = c; } else { r = c; b = x; }
+  return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+}
+function updateWheelUI() {
+  const rgb = hsvToRgb(wheelHue, wheelSat, wheelVal);
+  const hex = rgb255ToHex(rgb[0], rgb[1], rgb[2]);
+  $("#wheelHex").value = hex;
+  // Marker
+  drawWheel();
+  const R = wheelCanvas.width / 2;
+  const rad = (wheelHue * Math.PI / 180);
+  const mx = R + Math.cos(rad) * R * wheelSat;
+  const my = R + Math.sin(rad) * R * wheelSat;
+  wheelCtx.strokeStyle = "#fff";
+  wheelCtx.lineWidth = 2;
+  wheelCtx.beginPath(); wheelCtx.arc(mx, my, 8, 0, Math.PI * 2); wheelCtx.stroke();
+  wheelCtx.strokeStyle = "#000";
+  wheelCtx.lineWidth = 1;
+  wheelCtx.beginPath(); wheelCtx.arc(mx, my, 9.5, 0, Math.PI * 2); wheelCtx.stroke();
+}
+function wheelPick(evt) {
+  const rect = wheelCanvas.getBoundingClientRect();
+  const cx = (evt.touches ? evt.touches[0].clientX : evt.clientX) - rect.left - wheelCanvas.width / 2 * (rect.width / wheelCanvas.width);
+  const cy = (evt.touches ? evt.touches[0].clientY : evt.clientY) - rect.top - wheelCanvas.height / 2 * (rect.height / wheelCanvas.height);
+  const scale = rect.width / wheelCanvas.width;
+  const dx = cx / scale, dy = cy / scale;
+  const R = wheelCanvas.width / 2;
+  let dist = Math.sqrt(dx * dx + dy * dy) / R;
+  dist = Math.min(1, Math.max(0, dist));
+  const ang = ((Math.atan2(dy, dx) * 180 / Math.PI) % 360 + 360) % 360;
+  wheelHue = ang; wheelSat = dist;
+  updateWheelUI();
+}
+let wheelDragging = false;
+wheelCanvas.addEventListener("pointerdown", (e) => { wheelDragging = true; wheelCanvas.setPointerCapture(e.pointerId); wheelPick(e); });
+wheelCanvas.addEventListener("pointermove", (e) => { if (wheelDragging) wheelPick(e); });
+wheelCanvas.addEventListener("pointerup", () => { wheelDragging = false; });
+$("#wheelVal").addEventListener("input", (e) => { wheelVal = e.target.value / 100; updateWheelUI(); });
+$("#wheelHex").addEventListener("change", (e) => {
+  const h = normHex(e.target.value);
+  if (!h) { toast("Ungültiger Hexwert"); return; }
+  const rgb = hexToRgb255(h);
+  const [r, g, b] = rgb.map((x) => x / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  const d = mx - mn;
+  wheelVal = mx;
+  wheelSat = mx <= 0 ? 0 : d / mx;
+  if (d > 0) {
+    if (mx === r) wheelHue = (60 * (((g - b) / d) % 6) + 360) % 360;
+    else if (mx === g) wheelHue = 60 * ((b - r) / d + 2);
+    else wheelHue = 60 * ((r - g) / d + 4);
+  }
+  $("#wheelVal").value = Math.round(wheelVal * 100);
+  updateWheelUI();
+});
+$("#btnWheelAdd").addEventListener("click", () => addColor($("#wheelHex").value));
+
+/* ---------------- Paletten ---------------- */
+function renderPalettes() {
+  const list = $("#paletteList");
+  list.innerHTML = "";
+  state.palettes.forEach((pal) => {
+    const card = document.createElement("div");
+    card.className = "palette-card" + (pal.id === state.activePaletteId ? " active" : "");
+    const isActive = pal.id === state.activePaletteId;
+    card.innerHTML = `
+      <div class="p-head">
+        <div class="p-name">${escapeHtml(pal.name)}${isActive ? " <span class='hint'>(aktiv)</span>" : ""}</div>
+        <div class="p-actions">
+          <button class="btn use-btn ${isActive ? "active" : ""}" data-act="use">${isActive ? "Aktiv ✓" : "Aktivieren"}</button>
+          <button class="btn ghost" data-act="rename">Umbenennen</button>
+          <button class="btn ghost" data-act="del" title="Palette löschen">🗑</button>
+        </div>
+      </div>
+      <div class="chip-row"></div>`;
+    const row = card.querySelector(".chip-row");
+    pal.colors.forEach((c, i) => {
+      const chip = document.createElement("button");
+      chip.className = "chip";
+      chip.style.background = c.hex;
+      chip.title = `${c.name} ${c.hex} — tippen zum Bearbeiten`;
+      chip.addEventListener("click", () => editColorDialog(pal, i));
+      row.appendChild(chip);
+    });
+    const add = document.createElement("button");
+    add.className = "add-chip";
+    add.textContent = "+";
+    add.title = "Farbe hinzufügen";
+    add.addEventListener("click", () => editColorDialog(pal, -1));
+    row.appendChild(add);
+    card.querySelector('[data-act="use"]').addEventListener("click", () => {
+      state.activePaletteId = pal.id; saveState(); refreshEngine(); renderColors(); renderPalettes();
+    });
+    card.querySelector('[data-act="rename"]').addEventListener("click", () => {
+      const name = prompt("Name der Palette:", pal.name);
+      if (name && name.trim()) { pal.name = name.trim(); saveState(); refreshEngine(); renderPalettes(); }
+    });
+    card.querySelector('[data-act="del"]').addEventListener("click", () => {
+      if (state.palettes.length <= 1) { toast("Mindestens eine Palette bleibt"); return; }
+      if (!confirm(`Palette „${pal.name}" wirklich löschen?`)) return;
+      state.palettes = state.palettes.filter((p) => p.id !== pal.id);
+      if (state.activePaletteId === pal.id) state.activePaletteId = state.palettes[0].id;
+      saveState(); refreshEngine(); renderColors(); renderPalettes();
+    });
+    list.appendChild(card);
+  });
+}
+$("#btnNewPalette").addEventListener("click", () => {
+  const name = prompt("Name der neuen Palette:", "Meine Palette");
+  if (!name || !name.trim()) return;
+  state.palettes.push({ id: "p" + Date.now().toString(36), name: name.trim(), colors: [] });
+  saveState(); renderPalettes();
+});
+
+function editColorDialog(pal, index) {
+  const dlg = $("#dlgColor");
+  const isNew = index < 0;
+  $("#dlgColorTitle").textContent = isNew ? "Farbe hinzufügen" : "Farbe bearbeiten";
+  $("#dlgName").value = isNew ? "" : pal.colors[index].name;
+  $("#dlgHex").value = isNew ? "" : pal.colors[index].hex;
+  $("#dlgDelete").hidden = isNew;
+  const form = $("#dlgColorForm");
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const hex = normHex($("#dlgHex").value);
+    if (!hex) { toast("Ungültiger Hexwert (z. B. #AABBCC)"); return; }
+    const name = $("#dlgName").value.trim() || "Farbe";
+    if (isNew) pal.colors.push({ name, hex });
+    else { pal.colors[index].name = name; pal.colors[index].hex = hex; }
+    saveState(); refreshEngine(); renderColors(); renderPalettes();
+    dlg.close();
+  };
+  $("#dlgCancel").onclick = () => dlg.close();
+  $("#dlgDelete").onclick = () => {
+    if (!confirm(`„${pal.colors[index].name}" aus der Palette entfernen?`)) return;
+    pal.colors.splice(index, 1);
+    saveState(); refreshEngine(); renderColors(); renderPalettes();
+    dlg.close();
+  };
+  dlg.showModal();
+}
+
+/* ---------------- Service Worker ---------------- */
+/* Service Worker nur in der Multi-File-Version */
+
+/* ---------------- Start ---------------- */
+loadState();
+$("#unitAmount").value = String(state.unitAmount);
+refreshEngine();
+renderColors();
+drawWheel();
+updateWheelUI();
+
+</script>
+</body>
+</html>
