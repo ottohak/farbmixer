@@ -491,12 +491,12 @@ function editColorDialog(pal, index) {
 }
 
 /* ---------------- Service Worker + Update-Erkennung ---------------- */
-const EXPECTED_SW_VERSION = "4"; // muss mit APP_VERSION in sw.js übereinstimmen
+const EXPECTED_SW_VERSION = "5"; // muss mit APP_VERSION in sw.js übereinstimmen
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
-  // Pruefen, ob die laufende Version hinter der gehosteten herhaengt
-  // (iOS PWA: App hinkt sonst Generationen hinterher, ohne dass der Nutzer es merkt)
-  fetch("./sw.js", { cache: "no-store" })
+  // Pruefen, ob die laufende Version hinter der gehosteten herhaengt.
+  // Cache-Buster-Query (die SW matchen mit ignoreSearch, der Treffer fehlt eh -> Netz).
+  fetch("./sw.js?check=" + Date.now())
     .then((r) => r.text())
     .then((txt) => {
       const m = txt.match(/APP_VERSION\s*=\s*"([^"]+)"/);
@@ -507,8 +507,12 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
 function showUpdateBanner() {
   const b = $("#updateBanner");
   if (!b) return;
+  // Schutz gegen Reload-Schleifen: hoechstens ein Auto-Nudge pro 60 s
+  const last = Number(localStorage.getItem("farbmixer.reloadAt") || 0);
+  if (Date.now() - last < 60000) return;
   b.hidden = false;
   b.querySelector("button").addEventListener("click", () => {
+    localStorage.setItem("farbmixer.reloadAt", String(Date.now()));
     if (navigator.serviceWorker.controller) {
       navigator.serviceWorker.controller.postMessage("skip");
     }

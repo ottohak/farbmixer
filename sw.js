@@ -1,14 +1,15 @@
-// Farbmixer Service Worker
-// Strategie: App-Shell (HTML/JS/CSS/Manifest) NETWORK-FIRST mit Cache-Fallback (Offline),
-// statische Bilder CACHE-FIRST. So sehen Updates sofort — kein Generations-Rückstand.
-const CACHE = "farbmixer-v4";
-const APP_VERSION = "4";
+// Farbmixer Service Worker — v5
+// Konservativer, auf iOS bewährter Transport: CACHE-FIRST wie v1-v3.
+// Updates: Der neue SW installiert sich im Hintergrund und baut beim Install
+// bereits den Cache mit den NEUEN Dateien (addAll). Die App erkennt die neue
+// Version (Versionscheck in app.js) und bietet "Neu laden" an — ein Tipp genügt.
+const CACHE = "farbmixer-v5";
+const APP_VERSION = "5";
 const ASSETS = [
   "./", "./index.html", "./manifest.webmanifest",
   "./css/style.css", "./js/engine_data.js", "./js/engine.js", "./js/palettes.js", "./js/app.js",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png", "./icons/apple-touch-icon.png",
 ];
-const SHELL = ASSETS.filter((a) => !a.includes("/icons/"));
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -23,40 +24,19 @@ self.addEventListener("activate", (e) => {
 
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
-  const url = new URL(e.request.url);
-  const isIcon = url.pathname.includes("/icons/");
-  if (isIcon) {
-    // Bilder: cache-first (aendern sich nie)
-    e.respondWith(
-      caches.match(e.request, { ignoreSearch: true }).then((hit) =>
-        hit || fetch(e.request).then((resp) => {
-          const copy = resp.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy));
-          return resp;
-        })
-      )
-    );
-    return;
-  }
-  // App-Shell: erst Netz (ohne HTTP-Cache, damit Updates sofort ankommen), bei Ausfall Cache (Offline)
   e.respondWith(
-    fetch(e.request, { cache: "no-store" }).then((resp) => {
-      const copy = resp.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, copy));
-      return resp;
-    }).catch(() =>
-      caches.match(e.request, { ignoreSearch: true }).then((hit) =>
-        hit || caches.match("./index.html")
-      )
+    caches.match(e.request, { ignoreSearch: true }).then((hit) =>
+      hit || fetch(e.request).then((resp) => {
+        const copy = resp.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, copy));
+        return resp;
+      })
     )
   );
 });
 
-// Nachrichten von der App: Versionsabfrage + Update-Freigabe
+// Nachrichten von der App: Update-Freigabe
 self.addEventListener("message", (e) => {
-  if (e.data === "getVersion") {
-    e.source.postMessage({ type: "version", version: APP_VERSION });
-  }
   if (e.data === "skip") {
     self.skipWaiting();
   }

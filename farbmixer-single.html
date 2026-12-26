@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Farbmixer</title>
 <meta name="description" content="Bildfarben aufnehmen und Mischrezepte aus der eigenen Palette berechnen.">
 <meta name="theme-color" content="#141417">
@@ -26,8 +26,8 @@
   --sab: env(safe-area-inset-bottom, 0px);
   --sat: env(safe-area-inset-top, 0px);
 }
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; padding: 0; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+html, body { margin: 0; padding: 0; overscroll-behavior-y: contain; }
 body {
   background: var(--bg);
   color: var(--text);
@@ -1202,13 +1202,17 @@ function editColorDialog(pal, index) {
 }
 
 /* ---------------- Service Worker + Update-Erkennung ---------------- */
-const EXPECTED_SW_VERSION = "4"; // muss mit APP_VERSION in sw.js übereinstimmen
+const EXPECTED_SW_VERSION = "5"; // muss mit APP_VERSION in sw.js übereinstimmen
 /* Service Worker nur in der Multi-File-Version */
 function showUpdateBanner() {
   const b = $("#updateBanner");
   if (!b) return;
+  // Schutz gegen Reload-Schleifen: hoechstens ein Auto-Nudge pro 60 s
+  const last = Number(localStorage.getItem("farbmixer.reloadAt") || 0);
+  if (Date.now() - last < 60000) return;
   b.hidden = false;
   b.querySelector("button").addEventListener("click", () => {
+    localStorage.setItem("farbmixer.reloadAt", String(Date.now()));
     if (navigator.serviceWorker.controller) {
       navigator.serviceWorker.controller.postMessage("skip");
     }
