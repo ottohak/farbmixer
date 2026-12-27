@@ -520,7 +520,7 @@ function editColorDialog(pal, index) {
 }
 
 /* ---------------- Service Worker + Update-Erkennung ---------------- */
-const EXPECTED_SW_VERSION = "10"; // muss mit APP_VERSION in sw.js übereinstimmen
+const EXPECTED_SW_VERSION = "11"; // muss mit APP_VERSION in sw.js übereinstimmen
 // Pinch-Zoom in iOS Safari hart unterbinden (user-scalable=no wird in Safari-Tab ignoriert)
 ["gesturestart", "gesturechange", "gestureend"].forEach((ev) =>
   document.addEventListener(ev, (e) => e.preventDefault(), { passive: false })

@@ -3,7 +3,7 @@
 // Hex ist nur Ein-/Ausgabeformat; gemischt wird spektral (K/S), Rezepte in % / Teilen.
 "use strict";
 
-const R_MIN = 0.07;
+const R_MIN = 0.01;
 const M_XYZ2RGB = [
   [3.2404548360, -1.5371388501, -0.4985315469],
   [-0.9692663899, 1.8760109288, 0.0415560823],
@@ -39,10 +39,22 @@ function rgb01ToHex(rgbLin) {
 const WL = Array.from({ length: 31 }, (_, i) => 400 + i * 10);
 const NWL = 31;
 
+// Die drei Basis-Spektren summieren sich pro Wellenlänge auf 1.2507. Für v=(1,1,1)
+// (Weiß) wäre R also 1.2507 > 1 — physikalisch unmöglich. ksOfSpec klemmt R auf 1,
+// WHITE_XYZ käme aber aus dem UNGEKLEMMTEN Spektrum (1.2507): reines Weiß erreichte
+// im KM-Modell nur L≈91.7 / #E7E7E7 statt L=100 / #FFFFFF (Review-Befund 1, v11).
+// Normierung der Basis auf Summe 1 macht Weiß exakt R=1, KS=0 — WHITE_XYZ passt
+// damit zur KM-Inverse, und labOfHex bleibt unverändert (Zähler und Bezugsweiß
+// skalieren gemeinsam).
+const BASIS_SUM = Math.max(
+  ...Array.from({ length: NWL }, (_, j) => BASIS_S[0][j] + BASIS_S[1][j] + BASIS_S[2][j])
+);
+const BASIS_SCALE = 1 / BASIS_SUM;
+
 function spectraOfRgb(rgbLin) {
   const v = rgbLin.map((x) => Math.min(1, Math.max(0, x)));
   const spec = new Array(NWL).fill(0);
-  for (let j = 0; j < NWL; j++) spec[j] = v[0] * BASIS_S[0][j] + v[1] * BASIS_S[1][j] + v[2] * BASIS_S[2][j];
+  for (let j = 0; j < NWL; j++) spec[j] = (v[0] * BASIS_S[0][j] + v[1] * BASIS_S[1][j] + v[2] * BASIS_S[2][j]) * BASIS_SCALE;
   return spec;
 }
 
@@ -288,18 +300,45 @@ class RecipeEngine {
     const hard = finish(false);
     const soft = finish(true);
     if (soft.d < hard.d) { bw = soft.w; bd = soft.d; } else { bw = hard.w; bd = hard.d; }
+    // Nachoptimieren nach der Top-3-Kappung: auf den verbliebenen Indizes noch einmal
+    // absteigen — korrigiert eine durch die Kappung stehengebliebene schlechtere
+    // 3er-Loesung (kann nur besser werden, Review-Fix 6).
+    {
+      const kk = [];
+      for (let k = 0; k < n; k++) if (bw[k] > 0) kk.push(k);
+      if (kk.length > 0) {
+        const s2 = this.descend(kk.map((k) => idx[k]), lt, kk.map((k) => bw[k]));
+        if (s2.d < bd) {
+          for (let k = 0; k < n; k++) bw[k] = 0;
+          for (let q = 0; q < kk.length; q++) bw[kk[q]] = s2.w[q];
+          bd = s2.d;
+        }
+      }
+    }
+    // Ausgabe-Vektor: Reste < 1e-4 streichen, neu normieren. Rezept, ΔE und RGB
+    // werden aus GENAU diesem Vektor berechnet (Review-Fix 3+5): angezeigte Anteile
+    // summieren exakt auf 1, und die ΔE bezieht sich auf die angezeigte (sRGB-
+    // geclippte) Mischfarbe — zurueckgerechnet ueber dieselbe Spektralkette.
+    const wOut = bw.map((v) => (v > 1e-4 ? v : 0));
+    let so = wOut.reduce((a, b) => a + b, 0);
+    if (so <= 0) { wOut[bw.indexOf(Math.max(...bw))] = 1; so = 1; }
+    for (let k = 0; k < n; k++) wOut[k] /= so;
+    const rgbLin = this.mixRgb(idx, wOut);
+    const dShown = de2000(xyzToLab(specToXyz(spectraOfRgb(rgbLin))), lt);
     const parts = [];
-    for (let k = 0; k < n; k++) if (bw[k] > 0.0001) parts.push({ i: idx[k], frac: bw[k] });
+    for (let k = 0; k < n; k++) if (wOut[k] > 0) parts.push({ i: idx[k], frac: wOut[k] });
     parts.sort((a, b) => b.frac - a.frac);
-    return { parts, dE: bd, identity: false, rgb: rgb01ToHex(this.mixRgb(idx, bw)) };
+    return { parts, dE: dShown, identity: false, rgb: rgb01ToHex(rgbLin) };
   }
   optimize(targetHex) {
+    if (!this.colors || this.colors.length === 0) return null; // leere Palette (Review-Fix 4)
     const lt = labOfHex(targetHex);
     const dists = this.LAB.map((lab) => de2000(lt, lab));
     const byDist = [...Array(this.LAB.length).keys()].sort((a, b) => dists[a] - dists[b]);
-    // Identitaet: die Palette enthaelt die Farbe bereits
+    // Identitaet: die Palette enthaelt die Farbe bereits — der ECHTE Modell-ΔE wird
+    // zurueckgegeben (vorher pauschal 0, auch wenn bis ΔE 4 daneben, Review-Fix 2)
     if (dists[byDist[0]] <= 4.0) {
-      return { parts: [{ i: byDist[0], frac: 1 }], dE: 0, identity: true, rgb: this.colors[byDist[0]].hex };
+      return { parts: [{ i: byDist[0], frac: 1 }], dE: dists[byDist[0]], identity: true, rgb: this.colors[byDist[0]].hex };
     }
     // Zwei Kandidaten-Subsets optimieren, bestes Ergebnis gewinnt:
     // schmal (klassisch, exakte Klassiker) + breit (Hue-Klammer/Komplement fuer harte Faelle)
